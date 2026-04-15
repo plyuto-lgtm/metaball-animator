@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from 'preact/hooks';
 import { project } from '../model/store';
 import { evaluateEasing } from '../engine/easing';
 import { UISlider, UISectionHeader, sectionLabel } from './UI';
+import { NavArrowDown } from 'iconoir-react';
 import type { ConnectionParams as ConnParams, EasingConfig } from '../model/types';
 
 export function ConnectionParamsPanel({ collapsed, onToggle }: {
@@ -65,11 +66,11 @@ export function ConnectionParamsPanel({ collapsed, onToggle }: {
               }}
               onClick={() => setBreakOpen(!breakOpen)}
             >
-              <span style={{ fontSize: '9px', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
                 Break
               </span>
-              <span style={{ fontSize: '9px', color: 'var(--text-dim)', transform: breakOpen ? 'rotate(0)' : 'rotate(-90deg)', transition: 'transform 0.15s' }}>
-                ▾
+              <span style={{ color: 'var(--text-dim)', transform: breakOpen ? 'rotate(0)' : 'rotate(-90deg)', transition: 'transform 0.15s', display: 'flex' }}>
+                <NavArrowDown width={16} height={16} />
               </span>
             </div>
             {breakOpen && (
@@ -208,7 +209,7 @@ function BreakBezierEditor({ bezier, onChange }: {
     flex: 1,
     minWidth: 0,
     fontFamily: "'DM Mono', monospace",
-    fontSize: '9px',
+    fontSize: 'var(--fs-sm)',
     padding: '2px 4px',
     background: 'rgba(255,255,255,0.04)',
     border: '1px solid var(--border)',
@@ -233,7 +234,7 @@ function BreakBezierEditor({ bezier, onChange }: {
           onChange={e => updateVal(0, parseFloat((e.target as HTMLInputElement).value))} />
         <input type="number" step={0.01} min={0} max={1} value={bezier[1]} style={inputStyle}
           onChange={e => updateVal(1, parseFloat((e.target as HTMLInputElement).value))} />
-        <span style={{ fontSize: '8px', color: 'var(--text-dim)' }}>·</span>
+        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>·</span>
         <input type="number" step={0.01} min={0} max={1} value={bezier[2]} style={inputStyle}
           onChange={e => updateVal(2, parseFloat((e.target as HTMLInputElement).value))} />
         <input type="number" step={0.01} min={0} max={1} value={bezier[3]} style={inputStyle}

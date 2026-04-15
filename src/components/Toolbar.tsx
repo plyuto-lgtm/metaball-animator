@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { project, addGroup, showDebug, cameraZoom, zoomCommand } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
+import { Undo, Redo, Bug, Plus, Download } from 'iconoir-react';
+import { UIButton } from './UI';
 
 interface Props {
   onExport: () => void;
@@ -18,28 +20,21 @@ export function Toolbar({ onExport }: Props) {
 
       <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
 
-      <button onClick={undo} style={{ opacity: canUndo() ? 1 : 0.3 }} title="Undo (Cmd+Z)">
-        Undo
-      </button>
-      <button onClick={redo} style={{ opacity: canRedo() ? 1 : 0.3 }} title="Redo (Cmd+Shift+Z)">
-        Redo
-      </button>
+      <UIButton icon onClick={undo} disabled={!canUndo()} title="Undo (Cmd+Z)">
+        <Undo width={16} height={16} />
+      </UIButton>
+      <UIButton icon onClick={redo} disabled={!canRedo()} title="Redo (Cmd+Shift+Z)">
+        <Redo width={16} height={16} />
+      </UIButton>
 
       <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
 
-      <button
-        style={{
-          border: `1px solid ${showDebug.value ? 'var(--accent)' : 'var(--border)'}`,
-          color: showDebug.value ? 'var(--accent)' : undefined,
-          background: showDebug.value ? 'var(--accent-dim)' : undefined,
-        }}
-        onClick={() => { showDebug.value = !showDebug.value; }}
-      >
-        Debug
-      </button>
+      <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Toggle debug">
+        <Bug width={16} height={16} />
+      </UIButton>
 
-      <button class="primary" onClick={addGroup}>+ Connection</button>
-      <button onClick={onExport}>Export</button>
+      <UIButton variant="primary" onClick={addGroup}><Plus width={16} height={16} /> Connection</UIButton>
+      <UIButton icon onClick={onExport} title="Export"><Download width={16} height={16} /></UIButton>
     </div>
   );
 }
@@ -133,7 +128,7 @@ function SettingsDropdown() {
     <div class="dropdown" ref={ref} style={{ marginLeft: '6px' }}>
       <button
         onClick={() => setOpen(!open)}
-        style={{ fontSize: '9px', color: 'var(--text-dim)', padding: '3px 6px' }}
+        style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', padding: '3px 6px' }}
         title="Canvas settings"
       >
         {vp.width}×{vp.height}
@@ -146,7 +141,7 @@ function SettingsDropdown() {
               style={{ width: '60px' }}
               onChange={e => updateW(parseInt((e.target as HTMLInputElement).value, 10))}
             />
-            <span style={{ fontSize: '9px', color: 'var(--text-dim)' }}>×</span>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>×</span>
             <input
               type="number" value={vp.height} min={100} max={4320}
               style={{ width: '60px' }}

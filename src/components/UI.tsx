@@ -1,18 +1,101 @@
 import { useRef, useState } from 'preact/hooks';
+import { NavArrowDown } from 'iconoir-react';
 
-// ─── Shared Styles ───
+// ─── UIButton ───
 
-const inputBase = {
-  fontFamily: "'DM Mono', monospace",
-  fontSize: '10px',
-  background: 'rgba(255,255,255,0.04)',
-  border: '1px solid var(--border)',
-  borderRadius: '3px',
-  color: 'var(--text)',
-  padding: '4px 6px',
-  outline: 'none',
-  boxSizing: 'border-box' as const,
-};
+const btnSizes = {
+  sm: { height: 24, padding: '0 6px', iconSize: 12 },
+  md: { height: 28, padding: '0 10px', iconSize: 16 },
+  lg: { height: 32, padding: '0 14px', iconSize: 16 },
+} as const;
+
+const btnVariants = {
+  default: {
+    color: 'var(--text)',
+    border: '1px solid var(--border)',
+    background: 'transparent',
+    hoverBg: 'rgba(255,255,255,0.06)',
+  },
+  primary: {
+    color: 'var(--accent)',
+    border: '1px solid var(--accent)',
+    background: 'var(--accent-dim)',
+    hoverBg: 'rgba(255,107,53,0.25)',
+  },
+  danger: {
+    color: 'var(--danger)',
+    border: '1px solid var(--danger-border)',
+    background: 'transparent',
+    hoverBg: 'var(--danger-dim)',
+  },
+  ghost: {
+    color: 'var(--text)',
+    border: '1px solid transparent',
+    background: 'transparent',
+    hoverBg: 'rgba(255,255,255,0.06)',
+  },
+} as const;
+
+export type ButtonSize = keyof typeof btnSizes;
+export type ButtonVariant = keyof typeof btnVariants;
+
+export function UIButton({ children, onClick, size = 'md', variant = 'default', icon, active, disabled, title, style }: {
+  children?: preact.ComponentChildren;
+  onClick?: (e: MouseEvent) => void;
+  size?: ButtonSize;
+  variant?: ButtonVariant;
+  icon?: boolean; // square icon-only mode
+  active?: boolean; // toggle active state (uses primary colors)
+  disabled?: boolean;
+  title?: string;
+  style?: Record<string, any>;
+}) {
+  const s = btnSizes[size];
+  const v = active ? btnVariants.primary : btnVariants[variant];
+
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      class="ui-btn"
+      style={{
+        height: `${s.height}px`,
+        padding: icon ? '0' : s.padding,
+        width: icon ? `${s.height}px` : undefined,
+        color: v.color,
+        border: v.border,
+        background: v.background,
+        borderRadius: '3px',
+        fontSize: 'var(--fs-md)',
+        fontFamily: "'DM Mono', monospace",
+        textTransform: 'uppercase',
+        letterSpacing: '0.5px',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '4px',
+        cursor: disabled ? 'default' : 'pointer',
+        opacity: disabled ? 0.35 : 1,
+        transition: 'background 0.15s, border-color 0.15s',
+        ...style,
+      }}
+      onMouseEnter={(e) => {
+        if (!disabled) (e.currentTarget as HTMLElement).style.background = v.hoverBg;
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLElement).style.background = v.background;
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Get the standard icon size for a button size */
+export function btnIconSize(size: ButtonSize = 'md'): number {
+  return btnSizes[size].iconSize;
+}
 
 // ─── UIInput ───
 
@@ -31,9 +114,9 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
   const rounded = type === 'number' ? Math.round(Number(value) * 100) / 100 : value;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', flex: 1 }}>
       {label && (
-        <span style={{ fontSize: '9px', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+        <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           {label}
         </span>
       )}
@@ -44,7 +127,7 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
         max={max}
         step={step}
         placeholder={placeholder}
-        style={{ ...inputBase, width: '100%', ...style }}
+        style={{ width: '100%', ...style }}
         onChange={(e) => {
           const raw = (e.target as HTMLInputElement).value;
           if (type === 'number') {
@@ -83,7 +166,7 @@ export function UISlider({ label, value, min, max, step, onChange, fmt }: {
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
-      <span style={{ fontSize: '9px', color: 'var(--text-dim)', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+      <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.3px' }}>
         {label}
       </span>
       <input
@@ -93,7 +176,7 @@ export function UISlider({ label, value, min, max, step, onChange, fmt }: {
         style={{ flex: 1, minWidth: 0 }}
         onInput={(e) => onChange(parseFloat((e.target as HTMLInputElement).value))}
       />
-      <span style={{ fontSize: '9px', color: 'var(--text)', width: '30px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+      <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text)', width: '32px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
         {fmt(value)}
       </span>
     </div>
@@ -108,12 +191,6 @@ export function UIColorPicker({ color, onChange }: {
 }) {
   const nativeRef = useRef<HTMLInputElement>(null);
   const [hexInput, setHexInput] = useState(color.toUpperCase());
-
-  // Sync external changes
-  const displayed = color.toUpperCase();
-  if (hexInput !== displayed && document.activeElement !== document.querySelector<HTMLInputElement>('[data-color-hex]')) {
-    // Only sync when hex field is not focused
-  }
 
   const commitHex = (raw: string) => {
     let hex = raw.trim();
@@ -157,14 +234,12 @@ export function UIColorPicker({ color, onChange }: {
         value={hexInput}
         maxLength={7}
         style={{
-          ...inputBase,
-          width: '72px',
-          fontSize: '9px',
-          padding: '2px 4px',
+          width: '76px',
+          fontSize: 'var(--fs-sm)',
           letterSpacing: '0.5px',
           textTransform: 'uppercase',
         }}
-        onFocus={(e) => setHexInput(color.toUpperCase())}
+        onFocus={() => setHexInput(color.toUpperCase())}
         onInput={(e) => setHexInput((e.target as HTMLInputElement).value)}
         onChange={(e) => commitHex((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => {
@@ -201,14 +276,14 @@ export function UISectionHeader({ title, collapsible, collapsed, onToggle, badge
       }}
       onClick={collapsible ? onToggle : undefined}
     >
-      <span style={{ fontSize: '10px', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.8px', fontWeight: 500 }}>
+      <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.8px', fontWeight: 500 }}>
         {title}
       </span>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
         {badge}
         {collapsible && (
-          <span style={{ fontSize: '10px', color: 'var(--text-dim)', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0)', transition: 'transform 0.15s' }}>
-            ▾
+          <span style={{ color: 'var(--text-dim)', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0)', transition: 'transform 0.15s', display: 'flex' }}>
+            <NavArrowDown width={16} height={16} />
           </span>
         )}
       </div>
@@ -226,7 +301,7 @@ export const panelStyle = {
 };
 
 export const sectionLabel = {
-  fontSize: '9px',
+  fontSize: 'var(--fs-sm)',
   color: 'var(--text-dim)',
   textTransform: 'uppercase' as const,
   letterSpacing: '0.8px',

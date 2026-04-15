@@ -1,5 +1,6 @@
 import { useRef } from 'preact/hooks';
 import { project, selectedGroupId, selectedLayerId, addCircleToGroup } from '../model/store';
+import { Plus } from 'iconoir-react';
 import type { MetaballGroup } from '../model/types';
 
 export function LayerList() {
@@ -28,19 +29,11 @@ function GroupItem({ group }: { group: MetaballGroup }) {
         <ColorDot groupId={group.id} color={group.color} />
         <span class="layer-group-name">{group.name}</span>
         <span
-          class={`layer-visibility ${group.visible ? '' : 'hidden'}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            const p = project.value;
-            project.value = {
-              ...p,
-              groups: p.groups.map(g =>
-                g.id === group.id ? { ...g, visible: !g.visible } : g
-              ),
-            };
-          }}
+          class="layer-add-circle"
+          onClick={(e) => { e.stopPropagation(); addCircleToGroup(group.id); }}
+          title="Add circle"
         >
-          {group.visible ? '\u25C9' : '\u25CB'}
+          <Plus width={16} height={16} />
         </span>
       </div>
 
@@ -53,13 +46,6 @@ function GroupItem({ group }: { group: MetaballGroup }) {
           groupId={group.id}
         />
       ))}
-      <div
-        class="layer-item"
-        style={{ justifyContent: 'center', opacity: 0.4, cursor: 'pointer', fontSize: '9px' }}
-        onClick={(e) => { e.stopPropagation(); addCircleToGroup(group.id); }}
-      >
-        + Circle
-      </div>
     </div>
   );
 }
@@ -113,7 +99,7 @@ function LayerItem({ layerId, name, keyframeCount, groupId }: {
       <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {name}
       </span>
-      <span style={{ color: 'var(--text-dim)', fontSize: '9px' }}>
+      <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>
         {keyframeCount}kf
       </span>
     </div>

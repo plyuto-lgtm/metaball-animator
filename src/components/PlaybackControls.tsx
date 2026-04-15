@@ -3,6 +3,8 @@ import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward, scrubTo,
 } from '../model/playback';
+import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat } from 'iconoir-react';
+import { UIButton } from './UI';
 
 export function PlaybackControls() {
   const frame = currentFrame.value;
@@ -16,38 +18,30 @@ export function PlaybackControls() {
 
   return (
     <div class="playback-bar">
-      <button onClick={goToStart} title="Go to start">|&lt;</button>
-      <button onClick={stepBackward} title="Step back">&lt;</button>
-      <button
-        onClick={togglePlayback}
-        class={playing ? 'active' : ''}
-        title={playing ? 'Pause' : 'Play'}
-      >
-        {playing ? '||' : '\u25B6'}
-      </button>
-      <button onClick={stepForward} title="Step forward">&gt;</button>
-      <button onClick={goToEnd} title="Go to end">&gt;|</button>
+      <UIButton icon size="sm" variant="ghost" onClick={goToStart} title="Go to start"><SkipPrev width={16} height={16} /></UIButton>
+      <UIButton icon size="sm" variant="ghost" onClick={stepBackward} title="Step back"><Rewind width={16} height={16} /></UIButton>
+      <UIButton icon size="sm" variant="ghost" active={playing} onClick={togglePlayback} title={playing ? 'Pause' : 'Play'}>
+        {playing ? <Pause width={16} height={16} /> : <Play width={16} height={16} />}
+      </UIButton>
+      <UIButton icon size="sm" variant="ghost" onClick={stepForward} title="Step forward"><Forward width={16} height={16} /></UIButton>
+      <UIButton icon size="sm" variant="ghost" onClick={goToEnd} title="Go to end"><SkipNext width={16} height={16} /></UIButton>
 
       <div class="separator" />
 
       <span class="frame-display">{frame} / {duration}</span>
-      <span class="frame-display" style={{ color: 'var(--text-dim)', fontSize: '9px' }}>
+      <span class="frame-display" style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>
         {timeStr} / {totalStr}
       </span>
 
       <div class="spacer" />
 
-      <button
-        onClick={() => { isLooping.value = !isLooping.value; }}
-        class={looping ? 'active' : ''}
-        title="Toggle loop"
-      >
-        Loop
-      </button>
+      <UIButton icon size="sm" active={looping} onClick={() => { isLooping.value = !isLooping.value; }} title="Toggle loop">
+        <Repeat width={16} height={16} />
+      </UIButton>
 
       <div class="separator" />
 
-      <span style={{ color: 'var(--text-dim)', fontSize: '9px' }}>{fps} fps</span>
+      <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>{fps} fps</span>
 
       <input
         type="number"

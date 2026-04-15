@@ -21,20 +21,7 @@
   flex-shrink: 0;
 }
 
-.playback-bar button {
-  padding: 4px 8px;
-  border-radius: 3px;
-  color: var(--text-dim);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  transition: color 0.15s, background 0.15s;
-}
-
-.playback-bar button:hover {
-  color: var(--text);
-  background: rgba(255,255,255,0.04);
-}
+/* Playback buttons use UIButton component — no CSS overrides needed */
 
 .playback-bar button.active {
   color: var(--accent);
@@ -111,7 +98,7 @@
 
 .layer-group-name {
   flex: 1;
-  font-size: 10px;
+  font-size: var(--fs-md);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -124,7 +111,7 @@
   gap: 6px;
   padding: 0 10px 0 26px;
   height: 28px;
-  font-size: 10px;
+  font-size: var(--fs-md);
   color: var(--text-dim);
   cursor: pointer;
 }
@@ -138,19 +125,23 @@
   color: var(--accent);
 }
 
-.layer-visibility {
-  width: 14px;
-  height: 14px;
+.layer-add-circle {
+  width: 20px;
+  height: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   opacity: 0.4;
   cursor: pointer;
-  font-size: 9px;
+  color: var(--text);
+  border-radius: 3px;
+  transition: opacity 0.15s, background 0.15s;
 }
 
-.layer-visibility:hover { opacity: 0.8; }
-.layer-visibility.hidden { opacity: 0.15; }
+.layer-add-circle:hover {
+  opacity: 1;
+  background: rgba(255,255,255,0.06);
+}
 
 /* ─── Track Area ─── */
 

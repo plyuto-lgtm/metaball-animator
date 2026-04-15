@@ -20,31 +20,7 @@
 
 .toolbar .spacer { flex: 1; }
 
-.toolbar button {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
-  transition: all 0.15s;
-}
-
-.toolbar button:hover {
-  color: var(--text);
-  border-color: var(--text-dim);
-}
-
-.toolbar button.primary {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-dim);
-}
-
-.toolbar button.primary:hover {
-  background: rgba(255,107,53,0.25);
-}
+/* Toolbar buttons use UIButton component — no CSS overrides needed */
 
 /* ─── Dropdown ─── */
 
@@ -70,8 +46,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px;
-  font-size: 10px;
+  padding: 6px 12px;
+  font-size: var(--fs-md);
   color: var(--text);
   cursor: pointer;
   width: 100%;
@@ -154,8 +130,8 @@
   top: 0;
   z-index: 2;
   padding: 6px 12px;
-  font-size: 9px;
-  color: var(--text-dim);
+  font-size: var(--fs-lg);
+  color: var(--text);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   background: rgba(17,17,19,0.95);

@@ -2,76 +2,112 @@ import { useRef, useEffect, useState } from 'preact/hooks';
 import type { EasingConfig, EasingType } from '../model/types';
 import { evaluateEasing } from '../engine/easing';
 import { DEFAULT_SPRING } from '../engine/easing';
+import { NavArrowDown } from 'iconoir-react';
 
 interface Props {
   value: EasingConfig;
   onChange: (config: EasingConfig) => void;
 }
 
-const PRESETS: { label: string; config: EasingConfig }[] = [
-  { label: 'Linear', config: { type: 'linear' } },
-  { label: 'Ease In', config: { type: 'ease-in' } },
-  { label: 'Ease Out', config: { type: 'ease-out' } },
-  { label: 'Ease In-Out', config: { type: 'ease-in-out' } },
-  { label: 'Spring', config: { type: 'spring', spring: { ...DEFAULT_SPRING } } },
+const PRESETS: { label: string; type: EasingType; config: EasingConfig }[] = [
+  { label: 'Linear', type: 'linear', config: { type: 'linear' } },
+  { label: 'Ease In', type: 'ease-in', config: { type: 'ease-in' } },
+  { label: 'Ease Out', type: 'ease-out', config: { type: 'ease-out' } },
+  { label: 'Ease In-Out', type: 'ease-in-out', config: { type: 'ease-in-out' } },
+  { label: 'Spring', type: 'spring', config: { type: 'spring', spring: { ...DEFAULT_SPRING } } },
+  { label: 'Custom', type: 'custom', config: { type: 'custom', bezier: [0.42, 0, 0.58, 1] } },
 ];
 
 export function EasingPicker({ value, onChange }: Props) {
-  const [showCustom, setShowCustom] = useState(value.type === 'custom');
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const currentLabel = PRESETS.find(p => p.type === value.type)?.label ?? 'Custom';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-        {PRESETS.map(p => (
-          <button
-            key={p.label}
-            style={{
-              padding: '3px 8px',
-              border: `1px solid ${value.type === p.config.type ? 'var(--accent)' : 'var(--border)'}`,
-              borderRadius: '3px',
-              fontSize: '9px',
-              textTransform: 'uppercase',
-              letterSpacing: '0.5px',
-              color: value.type === p.config.type ? 'var(--accent)' : 'var(--text-dim)',
-              background: value.type === p.config.type ? 'var(--accent-dim)' : 'transparent',
-            }}
-            onClick={() => {
-              onChange(p.config);
-              setShowCustom(false);
-            }}
-          >
-            {p.label}
-          </button>
-        ))}
+      {/* Preset dropdown */}
+      <div ref={ref} style={{ position: 'relative' }}>
         <button
+          onClick={() => setOpen(!open)}
           style={{
-            padding: '3px 8px',
-            border: `1px solid ${value.type === 'custom' ? 'var(--accent)' : 'var(--border)'}`,
-            borderRadius: '3px',
-            fontSize: '9px',
+            width: '100%',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            padding: '4px 8px',
+            fontFamily: "'DM Mono', monospace",
+            fontSize: 'var(--fs-md)',
             textTransform: 'uppercase',
             letterSpacing: '0.5px',
-            color: value.type === 'custom' ? 'var(--accent)' : 'var(--text-dim)',
-            background: value.type === 'custom' ? 'var(--accent-dim)' : 'transparent',
-          }}
-          onClick={() => {
-            const bez: [number, number, number, number] = value.bezier ?? [0.42, 0, 0.58, 1];
-            onChange({ type: 'custom', bezier: bez });
-            setShowCustom(true);
+            color: 'var(--text)',
+            background: 'rgba(255,255,255,0.04)',
+            border: '1px solid var(--border)',
+            borderRadius: '3px',
+            cursor: 'pointer',
           }}
         >
-          Custom
+          {currentLabel}
+          <span style={{ color: 'var(--text-dim)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', display: 'flex' }}>
+            <NavArrowDown width={16} height={16} />
+          </span>
         </button>
+        {open && (
+          <div style={{
+            position: 'absolute', top: '100%', left: 0, right: 0,
+            marginTop: '2px', zIndex: 20,
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border)',
+            borderRadius: '4px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+            overflow: 'hidden',
+          }}>
+            {PRESETS.map(p => (
+              <button
+                key={p.label}
+                style={{
+                  display: 'block', width: '100%', textAlign: 'left',
+                  padding: '5px 10px',
+                  fontSize: 'var(--fs-md)', textTransform: 'uppercase', letterSpacing: '0.5px',
+                  color: value.type === p.type ? 'var(--accent)' : 'var(--text)',
+                  background: value.type === p.type ? 'var(--accent-dim)' : 'transparent',
+                  border: 'none', cursor: 'pointer',
+                  fontFamily: "'DM Mono', monospace",
+                }}
+                onClick={() => {
+                  if (p.type === 'custom') {
+                    onChange({ type: 'custom', bezier: value.bezier ?? [0.42, 0, 0.58, 1] });
+                  } else {
+                    onChange(p.config);
+                  }
+                  setOpen(false);
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <EasingPreview config={value} />
-
-      {value.type === 'spring' && value.spring && (
-        <SpringEditor spring={value.spring} onChange={s => onChange({ type: 'spring', spring: s })} />
-      )}
-
-      {showCustom && value.type === 'custom' && (
+      {/* Custom: show interactive bezier editor (which includes the curve) */}
+      {value.type === 'custom' ? (
         <BezierEditor bezier={value.bezier ?? [0.42, 0, 0.58, 1]} onChange={b => onChange({ type: 'custom', bezier: b })} />
+      ) : (
+        <>
+          <EasingPreview config={value} />
+          {value.type === 'spring' && value.spring && (
+            <SpringEditor spring={value.spring} onChange={s => onChange({ type: 'spring', spring: s })} />
+          )}
+        </>
       )}
     </div>
   );
@@ -85,20 +121,21 @@ function EasingPreview({ config }: { config: EasingConfig }) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d')!;
     const dpr = window.devicePixelRatio || 1;
-    const w = 160, h = 80;
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     canvas.style.width = w + 'px';
     canvas.style.height = h + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const pad = 8;
+    const pad = 10;
     const plotW = w - pad * 2;
     const plotH = h - pad * 2;
 
     ctx.clearRect(0, 0, w, h);
 
-    // Grid
+    // Grid lines
     ctx.strokeStyle = 'rgba(255,255,255,0.04)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
@@ -108,9 +145,19 @@ function EasingPreview({ config }: { config: EasingConfig }) {
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(pad + plotW, y); ctx.stroke();
     }
 
-    // Curve
+    // Diagonal reference line (linear)
     ctx.beginPath();
-    const steps = 80;
+    ctx.moveTo(pad, pad + plotH);
+    ctx.lineTo(pad + plotW, pad);
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Easing curve
+    ctx.beginPath();
+    const steps = 100;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const v = evaluateEasing(config, t);
@@ -119,15 +166,32 @@ function EasingPreview({ config }: { config: EasingConfig }) {
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = 'var(--accent)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#ff6b35';
+    ctx.lineWidth = 2;
     ctx.stroke();
+
+    // Start and end dots
+    const startY = pad + plotH - evaluateEasing(config, 0) * plotH;
+    const endY = pad + plotH - evaluateEasing(config, 1) * plotH;
+    for (const [x, y] of [[pad, startY], [pad + plotW, endY]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fill();
+    }
   }, [config]);
 
   return (
     <canvas
       ref={canvasRef}
-      style={{ borderRadius: '4px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border)' }}
+      style={{
+        width: '100%', height: '96px',
+        borderRadius: '4px',
+        background: 'rgba(255,255,255,0.02)',
+        border: '1px solid var(--border)',
+        display: 'block',
+        boxSizing: 'border-box',
+      }}
     />
   );
 }
@@ -147,7 +211,7 @@ function SpringEditor({ spring, onChange }: {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
       {fields.map(f => (
         <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ fontSize: '9px', color: 'var(--text-dim)', width: '32px', textTransform: 'uppercase' }}>
+          <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', width: '32px', textTransform: 'uppercase' }}>
             {f.label}
           </span>
           <input
@@ -156,12 +220,12 @@ function SpringEditor({ spring, onChange }: {
             max={f.max}
             step={f.step}
             value={spring[f.key]}
-            style={{ width: '80px' }}
+            style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => {
               onChange({ ...spring, [f.key]: parseFloat((e.target as HTMLInputElement).value) });
             }}
           />
-          <span style={{ fontSize: '9px', color: 'var(--text)', width: '30px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', width: '30px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
             {spring[f.key].toFixed(f.step < 1 ? 1 : 0)}
           </span>
         </div>
@@ -177,30 +241,52 @@ function BezierEditor({ bezier, onChange }: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [dragging, setDragging] = useState<0 | 1 | null>(null);
 
-  const W = 140, H = 100, PAD = 12;
+  const PAD = 10;
 
-  const toCanvas = (x: number, y: number) => ({
-    cx: PAD + x * (W - PAD * 2),
-    cy: PAD + (1 - y) * (H - PAD * 2),
-  });
+  const getSize = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { w: 160, h: 100 };
+    const rect = canvas.getBoundingClientRect();
+    return { w: rect.width, h: rect.height };
+  };
 
-  const fromCanvas = (cx: number, cy: number) => ({
-    x: Math.max(0, Math.min(1, (cx - PAD) / (W - PAD * 2))),
-    y: Math.max(0, Math.min(1, 1 - (cy - PAD) / (H - PAD * 2))),
-  });
+  const toCanvas = (x: number, y: number) => {
+    const { w, h } = getSize();
+    return {
+      cx: PAD + x * (w - PAD * 2),
+      cy: PAD + (1 - y) * (h - PAD * 2),
+    };
+  };
+
+  const fromCanvas = (cx: number, cy: number) => {
+    const { w, h } = getSize();
+    return {
+      x: Math.max(0, Math.min(1, (cx - PAD) / (w - PAD * 2))),
+      y: Math.max(0, Math.min(1, 1 - (cy - PAD) / (h - PAD * 2))),
+    };
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d')!;
     const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const W = rect.width, H = rect.height;
     canvas.width = W * dpr;
     canvas.height = H * dpr;
-    canvas.style.width = W + 'px';
-    canvas.style.height = H + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
     ctx.clearRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const x = PAD + ((W - PAD * 2) * i / 4);
+      ctx.beginPath(); ctx.moveTo(x, PAD); ctx.lineTo(x, PAD + H - PAD * 2); ctx.stroke();
+      const y = PAD + ((H - PAD * 2) * i / 4);
+      ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(PAD + W - PAD * 2, y); ctx.stroke();
+    }
 
     const p0 = toCanvas(0, 0);
     const p1 = toCanvas(bezier[0], bezier[1]);
@@ -219,7 +305,7 @@ function BezierEditor({ bezier, onChange }: {
     ctx.beginPath();
     ctx.moveTo(p0.cx, p0.cy);
     ctx.bezierCurveTo(p1.cx, p1.cy, p2.cx, p2.cy, p3.cx, p3.cy);
-    ctx.strokeStyle = 'var(--accent)';
+    ctx.strokeStyle = '#ff6b35';
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -227,21 +313,26 @@ function BezierEditor({ bezier, onChange }: {
     for (const p of [p1, p2]) {
       ctx.beginPath();
       ctx.arc(p.cx, p.cy, 5, 0, Math.PI * 2);
-      ctx.fillStyle = 'var(--handle)';
+      ctx.fillStyle = '#4ecdc4';
+      ctx.fill();
+    }
+
+    // End dots
+    for (const p of [p0, p3]) {
+      ctx.beginPath();
+      ctx.arc(p.cx, p.cy, 3, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
       ctx.fill();
     }
   }, [bezier]);
 
   const onPointerDown = (e: PointerEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     const p1 = toCanvas(bezier[0], bezier[1]);
     const p2 = toCanvas(bezier[2], bezier[3]);
-
-    if (Math.hypot(mx - p1.cx, my - p1.cy) < 10) setDragging(0);
-    else if (Math.hypot(mx - p2.cx, my - p2.cy) < 10) setDragging(1);
-
+    if (Math.hypot(mx - p1.cx, my - p1.cy) < 14) setDragging(0);
+    else if (Math.hypot(mx - p2.cx, my - p2.cy) < 14) setDragging(1);
     canvasRef.current!.setPointerCapture(e.pointerId);
   };
 
@@ -250,20 +341,63 @@ function BezierEditor({ bezier, onChange }: {
     const rect = canvasRef.current!.getBoundingClientRect();
     const { x, y } = fromCanvas(e.clientX - rect.left, e.clientY - rect.top);
     const newBez: [number, number, number, number] = [...bezier];
-    newBez[dragging * 2] = x;
-    newBez[dragging * 2 + 1] = y;
+    newBez[dragging * 2] = Math.round(x * 100) / 100;
+    newBez[dragging * 2 + 1] = Math.round(y * 100) / 100;
     onChange(newBez);
   };
 
   const onPointerUp = () => setDragging(null);
 
+  const updateVal = (idx: number, val: number) => {
+    const clamped = Math.max(0, Math.min(1, isNaN(val) ? 0 : val));
+    const newBez: [number, number, number, number] = [...bezier];
+    newBez[idx] = Math.round(clamped * 100) / 100;
+    onChange(newBez);
+  };
+
+  const inputStyle = {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: "'DM Mono', monospace",
+    fontSize: 'var(--fs-md)',
+    padding: '3px 4px',
+    background: 'rgba(255,255,255,0.04)',
+    border: '1px solid var(--border)',
+    borderRadius: '3px',
+    color: 'var(--text)',
+    textAlign: 'center' as const,
+    outline: 'none',
+    boxSizing: 'border-box' as const,
+  };
+
   return (
-    <canvas
-      ref={canvasRef}
-      style={{ borderRadius: '4px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border)', cursor: 'pointer' }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-    />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <canvas
+        ref={canvasRef}
+        style={{
+          width: '100%', height: '96px',
+          borderRadius: '4px',
+          background: 'rgba(255,255,255,0.02)',
+          border: '1px solid var(--border)',
+          cursor: 'pointer',
+          display: 'block',
+          boxSizing: 'border-box',
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+      />
+      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+        <input type="number" step={0.01} min={0} max={1} value={bezier[0]} style={inputStyle}
+          onChange={e => updateVal(0, parseFloat((e.target as HTMLInputElement).value))} />
+        <input type="number" step={0.01} min={0} max={1} value={bezier[1]} style={inputStyle}
+          onChange={e => updateVal(1, parseFloat((e.target as HTMLInputElement).value))} />
+        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>·</span>
+        <input type="number" step={0.01} min={0} max={1} value={bezier[2]} style={inputStyle}
+          onChange={e => updateVal(2, parseFloat((e.target as HTMLInputElement).value))} />
+        <input type="number" step={0.01} min={0} max={1} value={bezier[3]} style={inputStyle}
+          onChange={e => updateVal(3, parseFloat((e.target as HTMLInputElement).value))} />
+      </div>
+    </div>
   );
 }

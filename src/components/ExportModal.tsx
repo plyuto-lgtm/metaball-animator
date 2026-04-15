@@ -55,7 +55,7 @@ export function ExportModal({ onClose }: Props) {
         flexDirection: 'column',
         gap: '16px',
       }}>
-        <div style={{ fontSize: '14px', color: 'var(--blob)', fontFamily: "'Instrument Serif', serif" }}>
+        <div style={{ fontSize: 'var(--fs-xl)', color: 'var(--blob)', fontFamily: "'Instrument Serif', serif" }}>
           Export Animation
         </div>
 
@@ -74,7 +74,7 @@ export function ExportModal({ onClose }: Props) {
           />
         </div>
 
-        <div style={{ fontSize: '9px', color: 'var(--text-dim)', lineHeight: '1.5' }}>
+        <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', lineHeight: '1.5' }}>
           {format === 'custom'
             ? `Exports ${project.value.groups.length} group(s), ${project.value.duration} frames at ${project.value.fps}fps. File will contain keyframes and metaball parameters.`
             : `Bakes ${project.value.duration} frames at ${project.value.fps}fps. Each frame's metaball geometry is converted to bezier paths. File may be large.`
@@ -126,10 +126,10 @@ function FormatBtn({ label, desc, active, onClick }: {
         gap: '4px',
       }}
     >
-      <span style={{ fontSize: '11px', color: active ? 'var(--accent)' : 'var(--text)' }}>
+      <span style={{ fontSize: 'var(--fs-md)', color: active ? 'var(--accent)' : 'var(--text)' }}>
         {label}
       </span>
-      <span style={{ fontSize: '9px', color: 'var(--text-dim)', lineHeight: '1.4' }}>
+      <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', lineHeight: '1.4' }}>
         {desc}
       </span>
     </button>

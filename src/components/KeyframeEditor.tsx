@@ -2,7 +2,7 @@ import { useEffect } from 'preact/hooks';
 import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
-import { UIInput, UIColorPicker, panelStyle, sectionLabel } from './UI';
+import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
 import type { EasingConfig, CircleLayer } from '../model/types';
 
 export function KeyframeEditor() {
@@ -90,23 +90,14 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
     <div style={panelStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{
-          fontSize: '8px', color: 'var(--text-dim)',
+          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
           background: 'rgba(255,255,255,0.04)',
           padding: '1px 5px', borderRadius: '2px',
           textTransform: 'uppercase', letterSpacing: '0.5px',
         }}>
           Group
         </span>
-        <button
-          onClick={() => removeGroup(group.id)}
-          style={{
-            fontSize: '8px', color: '#e05555',
-            padding: '1px 6px', border: '1px solid rgba(224,85,85,0.3)',
-            borderRadius: '2px', textTransform: 'uppercase', letterSpacing: '0.3px',
-          }}
-        >
-          Delete
-        </button>
+        <UIButton size="sm" variant="danger" onClick={() => removeGroup(group.id)}>Delete</UIButton>
       </div>
 
       <div>
@@ -154,11 +145,11 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
   return (
     <div style={panelStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ fontSize: '10px', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+        <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           {layer.name}
         </div>
         <span style={{
-          fontSize: '8px', color: 'var(--handle)',
+          fontSize: 'var(--fs-xs)', color: 'var(--handle)',
           background: 'rgba(78,205,196,0.1)',
           padding: '1px 5px', borderRadius: '2px',
           textTransform: 'uppercase', letterSpacing: '0.5px',
@@ -167,7 +158,7 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
         </span>
       </div>
 
-      <div style={{ fontSize: '9px', color: 'var(--text-dim)', display: 'flex', gap: '12px' }}>
+      <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'flex', gap: '12px' }}>
         <span>Frame {kfFrom.frame} → {kfTo.frame}</span>
         <span>{duration} frames</span>
       </div>
@@ -216,25 +207,13 @@ function CirclePropertyEditor({ groupId, layerId, layer }: {
   return (
     <div style={panelStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ fontSize: '10px', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+        <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           {layer.name}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {isOnKeyframe && layer.keyframes.length > 1 && (
-            <button
-              onClick={deleteKeyframe}
-              style={{
-                fontSize: '8px', color: '#e05555',
-                padding: '1px 6px', border: '1px solid rgba(224,85,85,0.3)',
-                borderRadius: '2px', textTransform: 'uppercase', letterSpacing: '0.3px',
-              }}
-            >
-              Del
-            </button>
-          )}
           {isOnKeyframe ? (
             <span style={{
-              fontSize: '8px', color: 'var(--accent)',
+              fontSize: 'var(--fs-xs)', color: 'var(--accent)',
               background: 'var(--accent-dim)',
               padding: '1px 5px', borderRadius: '2px',
               textTransform: 'uppercase', letterSpacing: '0.5px',
@@ -243,7 +222,7 @@ function CirclePropertyEditor({ groupId, layerId, layer }: {
             </span>
           ) : (
             <span style={{
-              fontSize: '8px', color: 'var(--text-dim)',
+              fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
               padding: '1px 5px', borderRadius: '2px',
               border: '1px dashed rgba(255,255,255,0.1)',
               textTransform: 'uppercase', letterSpacing: '0.5px',
@@ -269,7 +248,7 @@ function CirclePropertyEditor({ groupId, layerId, layer }: {
 
       {!isOnKeyframe && (
         <div style={{
-          fontSize: '8px', color: 'var(--text-dim)',
+          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
           fontStyle: 'italic', lineHeight: '1.4',
           padding: '6px 0',
           borderTop: '1px solid rgba(255,255,255,0.06)',
