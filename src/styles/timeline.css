@@ -1,0 +1,167 @@
+/* ─── Timeline Shell ─── */
+
+.timeline {
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: relative;
+}
+
+/* ─── Playback Bar ─── */
+
+.playback-bar {
+  height: var(--toolbar-height);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.playback-bar button {
+  padding: 4px 8px;
+  border-radius: 3px;
+  color: var(--text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  transition: color 0.15s, background 0.15s;
+}
+
+.playback-bar button:hover {
+  color: var(--text);
+  background: rgba(255,255,255,0.04);
+}
+
+.playback-bar button.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.playback-bar .frame-display {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  min-width: 80px;
+  text-align: center;
+}
+
+.playback-bar .spacer {
+  flex: 1;
+}
+
+.playback-bar .separator {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+
+/* ─── Timeline Body (sidebar + tracks) ─── */
+
+.timeline-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ─── Layer Sidebar ─── */
+
+.layer-sidebar {
+  width: var(--layer-sidebar-width);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.layer-sidebar-ruler-spacer {
+  height: 24px; /* must match RULER_HEIGHT in timeline-canvas.ts */
+  background: rgba(255,255,255,0.02);
+  flex-shrink: 0;
+}
+
+.layer-group {
+}
+
+.layer-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  height: 30px;
+  background: rgba(255,255,255,0.02);
+  cursor: pointer;
+}
+
+.layer-group-header:hover {
+  background: rgba(255,255,255,0.04);
+}
+
+.layer-group-header.selected {
+  background: var(--accent-dim);
+}
+
+.layer-group-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.layer-group-name {
+  flex: 1;
+  font-size: 10px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 26px;
+  height: 28px;
+  font-size: 10px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.layer-item:hover {
+  color: var(--text);
+  background: rgba(255,255,255,0.02);
+}
+
+.layer-item.selected {
+  color: var(--accent);
+}
+
+.layer-visibility {
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.4;
+  cursor: pointer;
+  font-size: 9px;
+}
+
+.layer-visibility:hover { opacity: 0.8; }
+.layer-visibility.hidden { opacity: 0.15; }
+
+/* ─── Track Area ─── */
+
+.track-area {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+.track-area canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

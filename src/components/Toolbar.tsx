@@ -1,0 +1,170 @@
+import { useState, useEffect, useRef } from 'preact/hooks';
+import { project, addGroup, showDebug, cameraZoom, zoomCommand } from '../model/store';
+import { undo, redo, canUndo, canRedo } from '../model/history';
+
+interface Props {
+  onExport: () => void;
+}
+
+export function Toolbar({ onExport }: Props) {
+  return (
+    <div class="toolbar">
+      <span class="project-name">{project.value.name}</span>
+      <SettingsDropdown />
+
+      <div class="spacer" />
+
+      <ZoomDropdown />
+
+      <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
+
+      <button onClick={undo} style={{ opacity: canUndo() ? 1 : 0.3 }} title="Undo (Cmd+Z)">
+        Undo
+      </button>
+      <button onClick={redo} style={{ opacity: canRedo() ? 1 : 0.3 }} title="Redo (Cmd+Shift+Z)">
+        Redo
+      </button>
+
+      <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
+
+      <button
+        style={{
+          border: `1px solid ${showDebug.value ? 'var(--accent)' : 'var(--border)'}`,
+          color: showDebug.value ? 'var(--accent)' : undefined,
+          background: showDebug.value ? 'var(--accent-dim)' : undefined,
+        }}
+        onClick={() => { showDebug.value = !showDebug.value; }}
+      >
+        Debug
+      </button>
+
+      <button class="primary" onClick={addGroup}>+ Connection</button>
+      <button onClick={onExport}>Export</button>
+    </div>
+  );
+}
+
+// ─── Zoom Dropdown ───
+
+const ZOOM_PRESETS = [
+  { label: 'Fit', value: -1 },
+  { label: '50%', value: 0.5 },
+  { label: '75%', value: 0.75 },
+  { label: '100%', value: 1 },
+  { label: '200%', value: 2 },
+];
+
+function ZoomDropdown() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const zoom = cameraZoom.value;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const setZoom = (value: number) => {
+    zoomCommand.value = { zoom: value, centerOnCanvas: true };
+    setOpen(false);
+  };
+
+  return (
+    <div class="dropdown" ref={ref}>
+      <button onClick={() => setOpen(!open)} style={{ fontVariantNumeric: 'tabular-nums', minWidth: '52px' }}>
+        {Math.round(zoom * 100)}%
+      </button>
+      {open && (
+        <div class="dropdown-menu">
+          {ZOOM_PRESETS.map(p => (
+            <button
+              key={p.label}
+              class={`dropdown-item ${p.value > 0 && Math.abs(zoom - p.value) < 0.01 ? 'active' : ''}`}
+              onClick={() => setZoom(p.value)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Settings Dropdown (Canvas Size) ───
+
+const SIZE_PRESETS = [
+  { label: '1920 × 1080', w: 1920, h: 1080 },
+  { label: '1080 × 1080', w: 1080, h: 1080 },
+  { label: '800 × 600', w: 800, h: 600 },
+  { label: '1280 × 720', w: 1280, h: 720 },
+];
+
+function SettingsDropdown() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const vp = project.value.viewport;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const setSize = (w: number, h: number) => {
+    project.value = { ...project.value, viewport: { width: w, height: h } };
+  };
+
+  const updateW = (v: number) => {
+    if (v > 0) project.value = { ...project.value, viewport: { ...vp, width: v } };
+  };
+  const updateH = (v: number) => {
+    if (v > 0) project.value = { ...project.value, viewport: { ...vp, height: v } };
+  };
+
+  return (
+    <div class="dropdown" ref={ref} style={{ marginLeft: '6px' }}>
+      <button
+        onClick={() => setOpen(!open)}
+        style={{ fontSize: '9px', color: 'var(--text-dim)', padding: '3px 6px' }}
+        title="Canvas settings"
+      >
+        {vp.width}×{vp.height}
+      </button>
+      {open && (
+        <div class="dropdown-menu" style={{ left: 0, right: 'auto', minWidth: '180px' }}>
+          <div style={{ padding: '6px 12px', display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <input
+              type="number" value={vp.width} min={100} max={7680}
+              style={{ width: '60px' }}
+              onChange={e => updateW(parseInt((e.target as HTMLInputElement).value, 10))}
+            />
+            <span style={{ fontSize: '9px', color: 'var(--text-dim)' }}>×</span>
+            <input
+              type="number" value={vp.height} min={100} max={4320}
+              style={{ width: '60px' }}
+              onChange={e => updateH(parseInt((e.target as HTMLInputElement).value, 10))}
+            />
+          </div>
+          <div class="dropdown-sep" />
+          {SIZE_PRESETS.map(p => (
+            <button
+              key={p.label}
+              class={`dropdown-item ${vp.width === p.w && vp.height === p.h ? 'active' : ''}`}
+              onClick={() => { setSize(p.w, p.h); setOpen(false); }}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
