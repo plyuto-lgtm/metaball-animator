@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { NavArrowDown } from 'iconoir-react';
+import { HexColorPicker } from 'react-colorful';
 
 // ─── UIButton ───
 
@@ -133,7 +134,7 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
         max={max}
         step={step}
         placeholder={placeholder}
-        style={{ width: '100%', ...style }}
+        style={{ width: '100%', height: '24px', ...style }}
         onChange={(e) => {
           const raw = (e.target as HTMLInputElement).value;
           if (type === 'number') {
@@ -182,9 +183,20 @@ export function UISlider({ label, value, min, max, step, onChange, fmt }: {
         style={{ flex: 1, minWidth: 0 }}
         onInput={(e) => onChange(parseFloat((e.target as HTMLInputElement).value))}
       />
-      <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text)', width: '32px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-        {fmt(value)}
-      </span>
+      <input
+        type="number"
+        min={min} max={max} step={step}
+        value={fmt(value)}
+        style={{
+          width: '38px', height: '20px', fontSize: 'var(--fs-sm)',
+          fontVariantNumeric: 'tabular-nums', textAlign: 'right',
+          padding: '0 4px', flexShrink: 0,
+        }}
+        onChange={(e) => {
+          const v = parseFloat((e.target as HTMLInputElement).value);
+          if (!isNaN(v)) onChange(Math.max(min, Math.min(max, v)));
+        }}
+      />
     </div>
   );
 }
@@ -195,8 +207,26 @@ export function UIColorPicker({ color, onChange }: {
   color: string;
   onChange: (color: string) => void;
 }) {
-  const nativeRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const [hexInput, setHexInput] = useState(color.toUpperCase());
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close picker on outside click
+  const closeHandler = useRef<((e: MouseEvent) => void) | null>(null);
+  const openPicker = () => {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    // Defer to avoid immediate close
+    setTimeout(() => {
+      closeHandler.current = (e: MouseEvent) => {
+        if (!ref.current?.contains(e.target as Node)) {
+          setOpen(false);
+          if (closeHandler.current) document.removeEventListener('mousedown', closeHandler.current);
+        }
+      };
+      document.addEventListener('mousedown', closeHandler.current);
+    }, 0);
+  };
 
   const commitHex = (raw: string) => {
     let hex = raw.trim();
@@ -207,54 +237,71 @@ export function UIColorPicker({ color, onChange }: {
     setHexInput(hex.toUpperCase());
   };
 
+  // Sync hex input when color changes externally
+  const displayed = color.toUpperCase();
+
   return (
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: '8px',
-      padding: '4px 6px',
-      background: 'rgba(255,255,255,0.02)', borderRadius: '3px',
-    }}>
-      <div style={{ position: 'relative', flexShrink: 0 }}>
+    <div ref={ref} style={{ position: 'relative' }}>
+      <div style={{
+        display: 'flex', alignItems: 'stretch',
+        border: '1px solid var(--border)',
+        borderRadius: '3px',
+        overflow: 'hidden',
+      }}>
         <div
           style={{
-            width: '24px', height: '18px', borderRadius: '3px',
+            width: '32px', flexShrink: 0,
             background: color, cursor: 'pointer',
-            border: '1px solid rgba(255,255,255,0.12)',
+            borderRight: '1px solid var(--border)',
           }}
-          onClick={() => nativeRef.current?.click()}
+          onClick={openPicker}
         />
         <input
-          ref={nativeRef}
-          type="color"
-          value={color}
-          style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 0, opacity: 0, pointerEvents: 'none' }}
-          onInput={(e) => {
-            const c = (e.target as HTMLInputElement).value;
-            onChange(c);
-            setHexInput(c.toUpperCase());
+          data-color-hex
+          type="text"
+          value={hexInput}
+          maxLength={7}
+          style={{
+            flex: 1,
+            border: 'none',
+            borderRadius: '0',
+            height: '24px',
+            fontSize: 'var(--fs-md)',
+            letterSpacing: '0.5px',
+            textTransform: 'uppercase',
+            padding: '0 8px',
+            background: 'rgba(255,255,255,0.04)',
+            color: 'var(--text)',
+            outline: 'none',
+            fontFamily: "'DM Mono', monospace",
+          }}
+          onFocus={() => setHexInput(color.toUpperCase())}
+          onInput={(e) => setHexInput((e.target as HTMLInputElement).value)}
+          onChange={(e) => commitHex((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              commitHex((e.target as HTMLInputElement).value);
+              (e.target as HTMLInputElement).blur();
+            }
           }}
         />
       </div>
-      <input
-        data-color-hex
-        type="text"
-        value={hexInput}
-        maxLength={7}
-        style={{
-          width: '76px',
-          fontSize: 'var(--fs-sm)',
-          letterSpacing: '0.5px',
-          textTransform: 'uppercase',
-        }}
-        onFocus={() => setHexInput(color.toUpperCase())}
-        onInput={(e) => setHexInput((e.target as HTMLInputElement).value)}
-        onChange={(e) => commitHex((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            commitHex((e.target as HTMLInputElement).value);
-            (e.target as HTMLInputElement).blur();
-          }
-        }}
-      />
+      {open && (
+        <div
+          class="color-picker-popover"
+          style={(() => {
+            const rect = ref.current?.getBoundingClientRect();
+            if (!rect) return {};
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const popoverH = 180; // approximate popover height
+            return spaceBelow < popoverH
+              ? { bottom: 'calc(100% + 4px)', top: 'auto' }
+              : { top: 'calc(100% + 4px)', bottom: 'auto' };
+          })()}
+        >
+          <HexColorPicker color={color} onChange={(c) => { onChange(c); setHexInput(c.toUpperCase()); }} />
+        </div>
+      )}
     </div>
   );
 }

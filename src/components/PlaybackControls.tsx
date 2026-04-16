@@ -1,9 +1,9 @@
-import { currentFrame, isPlaying, isLooping, showEasingCurves, project } from '../model/store';
+import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, addKeyframeAtCurrentFrame } from '../model/store';
 import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward, scrubTo,
 } from '../model/playback';
-import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp } from 'iconoir-react';
+import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp, KeyframePlus } from 'iconoir-react';
 import { UIButton } from './UI';
 
 export function PlaybackControls() {
@@ -25,6 +25,12 @@ export function PlaybackControls() {
       </UIButton>
       <UIButton icon size="sm" variant="ghost" onClick={stepForward} title="Step forward"><Forward width={16} height={16} /></UIButton>
       <UIButton icon size="sm" variant="ghost" onClick={goToEnd} title="Go to end"><SkipNext width={16} height={16} /></UIButton>
+
+      <div class="separator" />
+
+      <UIButton icon size="sm" variant="ghost" onClick={addKeyframeAtCurrentFrame} disabled={!selectedGroupId.value} title="Add keyframe at current frame">
+        <KeyframePlus width={16} height={16} />
+      </UIButton>
 
       <div class="separator" />
 

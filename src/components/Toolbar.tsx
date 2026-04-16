@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { project, showDebug, cameraZoom, zoomCommand } from '../model/store';
+import { project, showDebug, snapToPixel, cameraZoom, zoomCommand } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Download, Settings } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, Settings, Magnet } from 'iconoir-react';
 import { UIButton } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
 
@@ -30,6 +30,9 @@ export function Toolbar({ onExport }: Props) {
 
       <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
 
+      <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel grid">
+        <Magnet width={16} height={16} />
+      </UIButton>
       <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Toggle debug">
         <Bug width={16} height={16} />
       </UIButton>

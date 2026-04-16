@@ -1,8 +1,9 @@
 import { useEffect } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, snapToPixel } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
+import { Trash } from 'iconoir-react';
 import type { EasingConfig, CircleLayer } from '../model/types';
 
 export function KeyframeEditor() {
@@ -90,14 +91,14 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
     <div style={panelStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{
-          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
-          background: 'rgba(255,255,255,0.04)',
-          padding: '1px 5px', borderRadius: '2px',
-          textTransform: 'uppercase', letterSpacing: '0.5px',
+          fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
+          textTransform: 'uppercase', letterSpacing: '0.8px',
         }}>
           Group
         </span>
-        <UIButton size="sm" variant="danger" onClick={() => removeGroup(group.id)}>Delete</UIButton>
+        <UIButton size="sm" variant="danger" icon onClick={() => removeGroup(group.id)} title="Delete group">
+          <Trash width={12} height={12} />
+        </UIButton>
       </div>
 
       <div>
@@ -236,14 +237,14 @@ function CirclePropertyEditor({ groupId, layerId, layer }: {
       <div>
         <div style={sectionLabel}>Position</div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <UIInput label="X" value={interpolated.x} step={1} shiftStep={10} onChange={v => updateProp({ x: v })} />
-          <UIInput label="Y" value={interpolated.y} step={1} shiftStep={10} onChange={v => updateProp({ y: v })} />
+          <UIInput label="X" value={snapToPixel.value ? Math.round(interpolated.x) : interpolated.x} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ x: v })} />
+          <UIInput label="Y" value={snapToPixel.value ? Math.round(interpolated.y) : interpolated.y} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ y: v })} />
         </div>
       </div>
 
       <div>
         <div style={sectionLabel}>Radius</div>
-        <UIInput value={interpolated.r} step={1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} />
+        <UIInput value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} />
       </div>
 
       {!isOnKeyframe && (

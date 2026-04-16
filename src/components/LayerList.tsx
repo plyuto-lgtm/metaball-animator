@@ -1,4 +1,3 @@
-import { useRef } from 'preact/hooks';
 import { project, selectedGroupId, selectedLayerId, addCircleToGroup, addGroup } from '../model/store';
 import { Plus } from 'iconoir-react';
 import { UIButton } from './UI';
@@ -30,7 +29,7 @@ function GroupItem({ group }: { group: MetaballGroup }) {
         class={`layer-group-header ${isSelected ? 'selected' : ''}`}
         onClick={() => { selectedGroupId.value = group.id; selectedLayerId.value = null; }}
       >
-        <ColorDot groupId={group.id} color={group.color} />
+        <ColorDot color={group.color} />
         <span class="layer-group-name">{group.name}</span>
         <span
           class="layer-add-circle"
@@ -54,36 +53,12 @@ function GroupItem({ group }: { group: MetaballGroup }) {
   );
 }
 
-function ColorDot({ groupId, color }: { groupId: string; color: string }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
+function ColorDot({ color }: { color: string }) {
   return (
-    <div style={{ position: 'relative', width: '8px', height: '8px', flexShrink: 0 }}>
-      <div
-        class="layer-group-dot"
-        style={{ background: color, cursor: 'pointer', width: '8px', height: '8px', borderRadius: '50%' }}
-        onClick={(e) => {
-          e.stopPropagation();
-          inputRef.current?.click();
-        }}
-      />
-      <input
-        ref={inputRef}
-        type="color"
-        value={color}
-        style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 0, opacity: 0, pointerEvents: 'none' }}
-        onInput={(e) => {
-          const newColor = (e.target as HTMLInputElement).value;
-          const p = project.value;
-          project.value = {
-            ...p,
-            groups: p.groups.map(g =>
-              g.id === groupId ? { ...g, color: newColor } : g
-            ),
-          };
-        }}
-      />
-    </div>
+    <div
+      class="layer-group-dot"
+      style={{ background: color, width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0 }}
+    />
   );
 }
 

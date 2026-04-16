@@ -33,13 +33,20 @@
   top: 100%;
   right: 0;
   margin-top: 4px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  background: rgba(17, 17, 19, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
   padding: 4px 0;
   min-width: 140px;
   z-index: 50;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+
+  --text: rgba(255, 255, 255, 0.75);
+  --text-dim: rgba(255, 255, 255, 0.4);
+  --text-bright: rgba(255, 255, 255, 0.9);
+  --border: rgba(255, 255, 255, 0.08);
 }
 
 .dropdown-item {
@@ -79,6 +86,7 @@
   display: flex;
   overflow: hidden;
   min-height: 0;
+  position: relative;
 }
 
 /* ─── Viewport ─── */
@@ -96,47 +104,71 @@
   height: 100%;
 }
 
-/* ─── Right Sidebar ─── */
+/* ─── Floating Panel (properties inspector) ─── */
 
-.right-sidebar {
-  position: relative;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
-  flex-shrink: 0;
-  display: flex;
+.floating-panel {
+  position: absolute;
+  width: 240px;
+  color: rgba(255, 255, 255, 0.7);
+  max-height: calc(100% - 24px);
+  overflow: visible;
+  z-index: 10;
+  background: rgba(17, 17, 19, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  transition: top 0.2s ease, bottom 0.2s ease, left 0.2s ease, right 0.2s ease;
 }
 
-.sidebar-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.sidebar-section {
-  overflow-y: auto;
-  overflow-x: hidden;
-  min-height: 0;
-  scrollbar-width: none;
-}
-
-.sidebar-section::-webkit-scrollbar {
+.floating-panel::-webkit-scrollbar {
   display: none;
 }
 
-.sidebar-section-header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 6px 12px;
-  font-size: var(--fs-lg);
-  color: var(--text);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  background: rgba(17,17,19,0.95);
-  border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(4px);
+.floating-panel {
+  --text: rgba(255, 255, 255, 0.75);
+  --text-dim: rgba(255, 255, 255, 0.4);
+  --text-bright: rgba(255, 255, 255, 0.9);
+  --border: rgba(255, 255, 255, 0.08);
+}
+
+/* ─── Color Picker Popover ─── */
+
+.color-picker-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  background: var(--bg-panel);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.color-picker-popover .react-colorful {
+  width: 100% !important;
+  height: 140px !important;
+}
+
+.color-picker-popover .react-colorful__saturation {
+  border-radius: 4px;
+  border-bottom: none;
+}
+
+.color-picker-popover .react-colorful__hue {
+  height: 10px;
+  border-radius: 4px;
+  margin-top: 8px;
+}
+
+.color-picker-popover .react-colorful__saturation-pointer,
+.color-picker-popover .react-colorful__hue-pointer {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
 /* ─── Resize Handles ─── */

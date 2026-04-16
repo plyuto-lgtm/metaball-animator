@@ -22,6 +22,7 @@ export const selectedSegmentIdx = signal<number | null>(null);
 
 export const showDebug = signal(true);
 export const showEasingCurves = signal(false);
+export const snapToPixel = signal(true);
 
 // Camera zoom — synced from ViewportRenderer for UI display
 export const cameraZoom = signal(1);
@@ -161,6 +162,14 @@ export function setKeyframeAtCurrentFrame(
     pushSnapshot();
     lastSnapshotTime = now;
   }
+
+  // Snap to pixel grid if enabled
+  if (snapToPixel.value) {
+    if (props.x !== undefined) props.x = Math.round(props.x);
+    if (props.y !== undefined) props.y = Math.round(props.y);
+    if (props.radius !== undefined) props.radius = Math.round(props.radius);
+  }
+
   const p = project.value;
   const frame = currentFrame.value;
 
@@ -188,6 +197,43 @@ export function setKeyframeAtCurrentFrame(
     };
 
     return { ...g, circles: g.circles.map(c => updateLayer(c)) };
+  });
+
+  project.value = { ...p, groups };
+}
+
+/** Stamp current interpolated values as a keyframe for the selected layer (or all layers in selected group) */
+export function addKeyframeAtCurrentFrame(): void {
+  const p = project.value;
+  const frame = currentFrame.value;
+  const groupId = selectedGroupId.value;
+  if (!groupId) return;
+
+  pushSnapshot();
+
+  const groups = p.groups.map(g => {
+    if (g.id !== groupId) return g;
+    const layerId = selectedLayerId.value;
+
+    const circles = g.circles.map(layer => {
+      if (layerId && layer.id !== layerId) return layer;
+      const kfs = [...layer.keyframes];
+      const alreadyExists = kfs.some(k => k.frame === frame);
+      if (alreadyExists) return layer;
+      const current = interpolateKeyframes(kfs, frame);
+      const snapped = snapToPixel.value;
+      kfs.push({
+        frame,
+        x: snapped ? Math.round(current.x) : current.x,
+        y: snapped ? Math.round(current.y) : current.y,
+        radius: snapped ? Math.round(current.r) : current.r,
+        easing: { ...DEFAULT_EASING },
+      });
+      kfs.sort((a, b) => a.frame - b.frame);
+      return { ...layer, keyframes: kfs };
+    });
+
+    return { ...g, circles };
   });
 
   project.value = { ...p, groups };

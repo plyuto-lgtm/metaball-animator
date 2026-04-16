@@ -3,6 +3,7 @@ import type { EasingConfig, EasingType } from '../model/types';
 import { evaluateEasing } from '../engine/easing';
 import { DEFAULT_SPRING } from '../engine/easing';
 import { NavArrowDown } from 'iconoir-react';
+import { UIButton, UISlider } from './UI';
 
 interface Props {
   value: EasingConfig;
@@ -37,51 +38,22 @@ export function EasingPicker({ value, onChange }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       {/* Preset dropdown */}
-      <div ref={ref} style={{ position: 'relative' }}>
-        <button
+      <div class="dropdown" ref={ref} style={{ width: '100%' }}>
+        <UIButton
           onClick={() => setOpen(!open)}
-          style={{
-            width: '100%',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            padding: '4px 8px',
-            fontFamily: "'DM Mono', monospace",
-            fontSize: 'var(--fs-md)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.5px',
-            color: 'var(--text)',
-            background: 'rgba(255,255,255,0.04)',
-            border: '1px solid var(--border)',
-            borderRadius: '3px',
-            cursor: 'pointer',
-          }}
+          style={{ width: '100%', justifyContent: 'space-between' }}
         >
           {currentLabel}
           <span style={{ color: 'var(--text-dim)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', display: 'flex' }}>
             <NavArrowDown width={16} height={16} />
           </span>
-        </button>
+        </UIButton>
         {open && (
-          <div style={{
-            position: 'absolute', top: '100%', left: 0, right: 0,
-            marginTop: '2px', zIndex: 20,
-            background: 'var(--bg-panel)',
-            border: '1px solid var(--border)',
-            borderRadius: '4px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-            overflow: 'hidden',
-          }}>
+          <div class="dropdown-menu" style={{ left: 0, right: 0, minWidth: 0 }}>
             {PRESETS.map(p => (
               <button
                 key={p.label}
-                style={{
-                  display: 'block', width: '100%', textAlign: 'left',
-                  padding: '5px 10px',
-                  fontSize: 'var(--fs-md)', textTransform: 'uppercase', letterSpacing: '0.5px',
-                  color: value.type === p.type ? 'var(--accent)' : 'var(--text)',
-                  background: value.type === p.type ? 'var(--accent-dim)' : 'transparent',
-                  border: 'none', cursor: 'pointer',
-                  fontFamily: "'DM Mono', monospace",
-                }}
+                class={`dropdown-item ${value.type === p.type ? 'active' : ''}`}
                 onClick={() => {
                   if (p.type === 'custom') {
                     onChange({ type: 'custom', bezier: value.bezier ?? [0.42, 0, 0.58, 1] });
@@ -208,27 +180,18 @@ function SpringEditor({ spring, onChange }: {
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
       {fields.map(f => (
-        <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', width: '32px', textTransform: 'uppercase' }}>
-            {f.label}
-          </span>
-          <input
-            type="range"
-            min={f.min}
-            max={f.max}
-            step={f.step}
-            value={spring[f.key]}
-            style={{ flex: 1, minWidth: 0 }}
-            onInput={(e) => {
-              onChange({ ...spring, [f.key]: parseFloat((e.target as HTMLInputElement).value) });
-            }}
-          />
-          <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', width: '30px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-            {spring[f.key].toFixed(f.step < 1 ? 1 : 0)}
-          </span>
-        </div>
+        <UISlider
+          key={f.key}
+          label={f.label}
+          value={spring[f.key]}
+          min={f.min}
+          max={f.max}
+          step={f.step}
+          onChange={v => onChange({ ...spring, [f.key]: v })}
+          fmt={v => v.toFixed(f.step < 1 ? 1 : 0)}
+        />
       ))}
     </div>
   );
@@ -358,16 +321,10 @@ function BezierEditor({ bezier, onChange }: {
   const inputStyle = {
     flex: 1,
     minWidth: 0,
-    fontFamily: "'DM Mono', monospace",
-    fontSize: 'var(--fs-md)',
-    padding: '3px 4px',
-    background: 'rgba(255,255,255,0.04)',
-    border: '1px solid var(--border)',
-    borderRadius: '3px',
-    color: 'var(--text)',
+    height: '20px',
+    fontSize: 'var(--fs-sm)',
+    padding: '0 4px',
     textAlign: 'center' as const,
-    outline: 'none',
-    boxSizing: 'border-box' as const,
   };
 
   return (

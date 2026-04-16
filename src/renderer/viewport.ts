@@ -532,6 +532,16 @@ export class ViewportRenderer {
     ctx.fill();
   }
 
+  /** Draw a small label near a point in world space */
+  private drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, offsetX = 6, offsetY = -6): void {
+    const s = 1 / this.cam.zoom;
+    ctx.font = `${9 * s}px "DM Mono"`;
+    ctx.fillStyle = color;
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, x + offsetX * s, y + offsetY * s);
+  }
+
   private drawDebug(ctx: CanvasRenderingContext2D, c1: Circle, c2: Circle, mb: MetaballResult): void {
     const { p1, p2, p3, p4, h1, h2, h3, h4 } = mb;
     const lw = 1 / this.cam.zoom;
@@ -557,22 +567,29 @@ export class ViewportRenderer {
       ctx.setLineDash([3 / this.cam.zoom, 4 / this.cam.zoom]); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // Handle points
-    for (const h of [h1, h2, h3, h4]) {
+    // Handle points + labels
+    const handleLabels = ['h1', 'h2', 'h3', 'h4'];
+    for (let i = 0; i < 4; i++) {
+      const h = [h1, h2, h3, h4][i];
       ctx.beginPath(); ctx.arc(h.x, h.y, ps, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(78,205,196,0.9)'; ctx.fill();
+      this.drawLabel(ctx, handleLabels[i], h.x, h.y, 'rgba(78,205,196,0.7)');
     }
 
-    // Tangent points
-    for (const p of [p1, p2, p3, p4]) {
+    // Tangent points + labels
+    const tangentLabels = ['p1', 'p2', 'p3', 'p4'];
+    for (let i = 0; i < 4; i++) {
+      const p = [p1, p2, p3, p4][i];
       ctx.beginPath(); ctx.arc(p.x, p.y, ps * 1.25, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,107,53,1)'; ctx.fill();
+      this.drawLabel(ctx, tangentLabels[i], p.x, p.y, 'rgba(255,107,53,0.8)');
     }
 
-    // Center dots
-    for (const c of [c1, c2]) {
+    // Center dots + labels
+    for (const [c, label] of [[c1, 'c1'], [c2, 'c2']] as [Circle, string][]) {
       ctx.beginPath(); ctx.arc(c.x, c.y, 2 / this.cam.zoom, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill();
+      this.drawLabel(ctx, label, c.x, c.y, 'rgba(255,255,255,0.5)', 6, 12);
     }
 
     ctx.globalCompositeOperation = 'source-over';
@@ -600,17 +617,30 @@ export class ViewportRenderer {
       ctx.setLineDash([3 / this.cam.zoom, 4 / this.cam.zoom]); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    for (const h of [h1, h2, tipHandle1, tipHandle2]) {
-      ctx.beginPath(); ctx.arc(h.x, h.y, ps, 0, Math.PI * 2);
+    // Handle points + labels
+    const handles = [h1, h2, tipHandle1, tipHandle2];
+    const hLabels = ['h1', 'h2', 'th1', 'th2'];
+    for (let i = 0; i < handles.length; i++) {
+      ctx.beginPath(); ctx.arc(handles[i].x, handles[i].y, ps, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(78,205,196,0.9)'; ctx.fill();
+      this.drawLabel(ctx, hLabels[i], handles[i].x, handles[i].y, 'rgba(78,205,196,0.7)');
     }
-    for (const p of [p1, p2]) {
-      ctx.beginPath(); ctx.arc(p.x, p.y, ps * 1.3, 0, Math.PI * 2);
+
+    // Tangent points + labels
+    const tangents = [p1, p2];
+    const tLabels = ['p1', 'p2'];
+    for (let i = 0; i < tangents.length; i++) {
+      ctx.beginPath(); ctx.arc(tangents[i].x, tangents[i].y, ps * 1.3, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,107,53,1)'; ctx.fill();
+      this.drawLabel(ctx, tLabels[i], tangents[i].x, tangents[i].y, 'rgba(255,107,53,0.8)');
     }
+
+    // Tip point + label
     ctx.beginPath(); ctx.arc(tip.x, tip.y, ps * 1.3, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,230,109,1)'; ctx.fill();
+    this.drawLabel(ctx, 'tip', tip.x, tip.y, 'rgba(255,230,109,0.8)');
 
+    // Center dot
     ctx.beginPath(); ctx.arc(circle.x, circle.y, 2 / this.cam.zoom, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill();
 

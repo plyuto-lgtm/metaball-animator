@@ -36,41 +36,42 @@ export function ConnectionDropdownContent() {
   };
 
   return (
-    <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px', width: '260px' }}>
+    <div style={{ padding: '10px 12px 0', display: 'flex', flexDirection: 'column', gap: '8px', width: '260px' }}>
       <UISlider label="Spread" value={conn.vFactor} min={0} max={1} step={0.01}
         onChange={v => update('vFactor', v)} fmt={v => v.toFixed(2)} />
       <UISlider label="Thickness" value={conn.lineThickRatio} min={0} max={3} step={0.01}
         onChange={v => update('lineThickRatio', v)} fmt={v => v.toFixed(2)} />
 
       {/* Break section — collapsible */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}>
+      <div>
+        <div style={{ height: '1px', background: 'rgba(255,255,255,0.06)', margin: '4px -12px 0' }} />
         <div
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            cursor: 'pointer', marginBottom: breakOpen ? '8px' : '0',
-            padding: '3px 6px', borderRadius: '3px',
-            background: breakOpen ? 'rgba(255,255,255,0.02)' : 'transparent',
-            transition: 'background 0.15s',
+            cursor: 'pointer',
+            padding: breakOpen ? '8px 0 10px' : '8px 0 6px',
           }}
           onClick={() => setBreakOpen(!breakOpen)}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLElement).querySelector('.break-chevron')?.setAttribute('style', 'color: var(--text); transform: ' + (breakOpen ? 'rotate(0)' : 'rotate(-90deg)') + '; transition: transform 0.15s, color 0.15s; display: flex;'); }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLElement).querySelector('.break-chevron')?.setAttribute('style', 'color: var(--text-dim); transform: ' + (breakOpen ? 'rotate(0)' : 'rotate(-90deg)') + '; transition: transform 0.15s, color 0.15s; display: flex;'); }}
         >
-          <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+          <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
             Break
           </span>
-          <span style={{ color: 'var(--text-dim)', transform: breakOpen ? 'rotate(0)' : 'rotate(-90deg)', transition: 'transform 0.15s', display: 'flex' }}>
-            <NavArrowDown width={16} height={16} />
+          <span class="break-chevron" style={{ color: 'var(--text-dim)', transform: breakOpen ? 'rotate(0)' : 'rotate(-90deg)', transition: 'transform 0.15s, color 0.15s', display: 'flex' }}>
+            <NavArrowDown width={14} height={14} />
           </span>
         </div>
         {breakOpen && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingBottom: '4px' }}>
             <UISlider label="Zone" value={conn.breakZoneFactor} min={0.2} max={3} step={0.05}
               onChange={v => update('breakZoneFactor', v)} fmt={v => v.toFixed(2)} />
             <UISlider label="Reach" value={conn.breakReach} min={0.1} max={1.5} step={0.05}
               onChange={v => update('breakReach', v)} fmt={v => v.toFixed(2)} />
 
-            <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '6px', marginTop: '4px' }}>
-              <div style={sectionLabel}>
-                Break Easing
+            <div style={{ marginTop: '4px' }}>
+              <div style={{ ...sectionLabel, marginBottom: '4px' }}>
+                Easing
               </div>
               <BreakBezierEditor
                 bezier={conn.breakEasing.bezier ?? [0, 0, 0.58, 1]}
@@ -194,16 +195,10 @@ function BreakBezierEditor({ bezier, onChange }: {
   const inputStyle = {
     flex: 1,
     minWidth: 0,
-    fontFamily: "'DM Mono', monospace",
+    height: '20px',
     fontSize: 'var(--fs-sm)',
-    padding: '2px 4px',
-    background: 'rgba(255,255,255,0.04)',
-    border: '1px solid var(--border)',
-    borderRadius: '3px',
-    color: 'var(--text)',
+    padding: '0 4px',
     textAlign: 'center' as const,
-    outline: 'none',
-    boxSizing: 'border-box' as const,
   };
 
   return (
