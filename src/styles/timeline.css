@@ -9,6 +9,14 @@
   position: relative;
 }
 
+.timeline > .resize-handle-h {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  z-index: 5;
+}
+
 /* ─── Playback Bar ─── */
 
 .playback-bar {
@@ -63,8 +71,15 @@
 }
 
 .layer-sidebar-ruler-spacer {
-  height: 24px; /* must match RULER_HEIGHT in timeline-canvas.ts */
+  height: 32px; /* must match RULER_HEIGHT in timeline-canvas.ts */
   background: rgba(255,255,255,0.02);
+  flex-shrink: 0;
+}
+
+.layer-sidebar-header {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
   flex-shrink: 0;
 }
 

@@ -1,6 +1,7 @@
 import { useRef } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, addCircleToGroup } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, addCircleToGroup, addGroup } from '../model/store';
 import { Plus } from 'iconoir-react';
+import { UIButton } from './UI';
 import type { MetaballGroup } from '../model/types';
 
 export function LayerList() {
@@ -8,8 +9,11 @@ export function LayerList() {
 
   return (
     <div class="layer-sidebar">
-      {/* Spacer matching the ruler height in the canvas */}
-      <div class="layer-sidebar-ruler-spacer" />
+      <div class="layer-sidebar-header">
+        <UIButton size="sm" onClick={addGroup} style={{ width: '100%' }}>
+          <Plus width={12} height={12} /> Add Metaball
+        </UIButton>
+      </div>
       {groups.map(group => (
         <GroupItem key={group.id} group={group} />
       ))}

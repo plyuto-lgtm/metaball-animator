@@ -6,7 +6,7 @@ import { TimelineCanvasRenderer } from '../renderer/timeline-canvas';
 export function Timeline() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<TimelineCanvasRenderer | null>(null);
-  const [height, setHeight] = useState(220);
+  const [height, setHeight] = useState(280);
 
   useEffect(() => {
     if (!canvasRef.current) return;

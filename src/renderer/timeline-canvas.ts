@@ -1,14 +1,16 @@
-import { project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx } from '../model/store';
+import { project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx, showEasingCurves } from '../model/store';
 import { scrubTo } from '../model/playback';
 import { evaluateEasing } from '../engine/easing';
 import { pushSnapshot } from '../model/history';
 import type { CircleLayer } from '../model/types';
 
-const RULER_HEIGHT = 24;
+const RULER_HEIGHT = 32;
 const TRACK_HEIGHT = 28;       // matches layer-item height in CSS
 const GROUP_HEADER_HEIGHT = 30; // matches layer-group-header height in CSS
 const DIAMOND_SIZE = 7;
-const PIXELS_PER_FRAME = 8;
+const DEFAULT_PPF = 8;
+const MIN_PPF = 2;
+const MAX_PPF = 30;
 const LEFT_MARGIN = 14; // gap so first diamond at frame 0 is fully visible
 
 const EASING_LABELS: Record<string, string> = {
@@ -27,6 +29,7 @@ export class TimelineCanvasRenderer {
   height = 0;
   dpr = 1;
   scrollX = 0;
+  ppf = DEFAULT_PPF; // pixels per frame (zoom level)
   private rafId = 0;
 
   // Interaction modes
@@ -66,11 +69,11 @@ export class TimelineCanvasRenderer {
   }
 
   private xToFrame(x: number): number {
-    return Math.max(0, Math.round((x - LEFT_MARGIN + this.scrollX) / PIXELS_PER_FRAME));
+    return Math.max(0, Math.round((x - LEFT_MARGIN + this.scrollX) / this.ppf));
   }
 
   private frameToX(frame: number): number {
-    return LEFT_MARGIN + frame * PIXELS_PER_FRAME - this.scrollX;
+    return LEFT_MARGIN + frame * this.ppf - this.scrollX;
   }
 
   // ─── Pointer Events ───
@@ -139,7 +142,24 @@ export class TimelineCanvasRenderer {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    this.scrollX = Math.max(0, this.scrollX + e.deltaX + e.deltaY);
+    const duration = project.value.duration;
+    const canvasW = this.canvas.getBoundingClientRect().width;
+
+    if (e.ctrlKey || e.metaKey) {
+      // Zoom: Cmd/Ctrl + scroll
+      const mouseX = e.offsetX;
+      const frameAtMouse = this.xToFrame(mouseX);
+      const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+      // Min ppf: timeline should fill at most canvasWidth - gap
+      const minPpf = Math.max(MIN_PPF, (canvasW - LEFT_MARGIN - 60) / duration);
+      this.ppf = Math.max(minPpf, Math.min(MAX_PPF, this.ppf * zoomFactor));
+      // Keep the frame under the cursor stable
+      this.scrollX = Math.max(0, frameAtMouse * this.ppf + LEFT_MARGIN - mouseX);
+    } else {
+      // Pan
+      const maxScroll = Math.max(0, duration * this.ppf + LEFT_MARGIN + canvasW * 0.25 - canvasW);
+      this.scrollX = Math.max(0, Math.min(maxScroll, this.scrollX + e.deltaX + e.deltaY));
+    }
   };
 
   // ─── Keyframe Dragging ───
@@ -252,23 +272,77 @@ export class TimelineCanvasRenderer {
     ctx.fillStyle = 'rgba(255,255,255,0.02)';
     ctx.fillRect(0, 0, W, RULER_HEIGHT);
     ctx.font = '9px "DM Mono"';
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'center';
+
+    // Determine tick intervals based on zoom level
+    const majorInterval = this.ppf >= 12 ? 5 : this.ppf >= 6 ? 10 : this.ppf >= 3 ? 20 : 50;
+    const minorInterval = this.ppf >= 12 ? 1 : this.ppf >= 6 ? 5 : 10;
 
     for (let f = 0; f <= duration; f++) {
       const x = this.frameToX(f);
       if (x < -10 || x > W + 10) continue;
-      if (f % 10 === 0) {
-        ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 8); ctx.lineTo(x, RULER_HEIGHT);
+
+      if (f % majorInterval === 0) {
+        // Major tick + number
+        ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 10); ctx.lineTo(x, RULER_HEIGHT);
         ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1; ctx.stroke();
         ctx.fillStyle = 'rgba(255,255,255,0.25)';
-        ctx.fillText(String(f), x + 3, 5);
-      } else if (f % 5 === 0) {
+        ctx.fillText(String(f), x, RULER_HEIGHT - 12);
+      } else if (f % minorInterval === 0) {
+        // Minor tick
         ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 5); ctx.lineTo(x, RULER_HEIGHT);
         ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+
+      // Per-frame line when zoomed in enough
+      if (this.ppf >= 15) {
+        ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 3); ctx.lineTo(x, RULER_HEIGHT);
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1; ctx.stroke();
       }
     }
     ctx.beginPath(); ctx.moveTo(0, RULER_HEIGHT); ctx.lineTo(W, RULER_HEIGHT);
     ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.textAlign = 'left'; // reset after ruler
+
+    // ─── Vertical grid lines in track area ───
+    // Progressive: more lines appear as you zoom in
+    // ppf >= 20: every frame | ppf >= 10: every 5 | ppf >= 6: every 10 | else: major only
+    for (let f = 0; f <= duration; f++) {
+      const x = this.frameToX(f);
+      if (x < 0 || x > W) continue;
+
+      let alpha = 0;
+      if (f % majorInterval === 0) {
+        alpha = 0.06;
+      } else if (this.ppf >= 6 && f % minorInterval === 0) {
+        alpha = 0.035;
+      } else if (this.ppf >= 15 && f % 1 === 0) {
+        // Per-frame lines — fade in proportionally as zoom increases
+        alpha = Math.min(0.04, (this.ppf - 15) / (MAX_PPF - 15) * 0.04);
+      }
+
+      if (alpha > 0) {
+        ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT); ctx.lineTo(x, H);
+        ctx.strokeStyle = `rgba(255,255,255,${alpha})`; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+
+    // ─── End-of-timeline marker ───
+    const endX = this.frameToX(duration);
+    if (endX > 0 && endX < W) {
+      // Dim area after timeline end
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(endX, RULER_HEIGHT, W - endX, H - RULER_HEIGHT);
+      // Vertical line at end
+      ctx.beginPath();
+      ctx.moveTo(endX, RULER_HEIGHT);
+      ctx.lineTo(endX, H);
+      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
 
     // ─── Tracks ───
     let trackY = RULER_HEIGHT;
@@ -330,35 +404,48 @@ export class TimelineCanvasRenderer {
             ctx.stroke();
           }
 
-          // Easing curve
-          const curveH = TRACK_HEIGHT - 12;
-          const curveBot = trackY + TRACK_HEIGHT - 6;
-          ctx.beginPath();
-          const steps = Math.max(8, Math.min(40, Math.floor(segW / 3)));
-          for (let s = 0; s <= steps; s++) {
-            const t = s / steps;
-            const v = evaluateEasing(kf.easing, t);
-            const px = x1 + t * segW;
-            const py = curveBot - v * curveH;
-            if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-          }
-          ctx.strokeStyle = group.color;
-          ctx.globalAlpha = isSegSel ? 0.65 : isLayerSel ? 0.3 : 0.12;
-          ctx.lineWidth = isSegSel ? 2 : 1.5;
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-
-          // Easing label
-          if (segW > 36) {
-            const label = EASING_LABELS[kf.easing.type] || kf.easing.type.slice(0, 3).toUpperCase();
-            ctx.font = '7px "DM Mono"';
-            ctx.textBaseline = 'bottom';
-            ctx.textAlign = 'center';
-            ctx.fillStyle = isSegSel ? group.color : 'rgba(255,255,255,0.12)';
-            ctx.globalAlpha = isSegSel ? 0.8 : 0.5;
-            ctx.fillText(label, x1 + segW / 2, trackY + TRACK_HEIGHT - 1);
+          if (showEasingCurves.value) {
+            // Easing curve
+            const curveH = TRACK_HEIGHT - 12;
+            const curveBot = trackY + TRACK_HEIGHT - 6;
+            ctx.beginPath();
+            const steps = Math.max(8, Math.min(40, Math.floor(segW / 3)));
+            for (let s = 0; s <= steps; s++) {
+              const t = s / steps;
+              const v = evaluateEasing(kf.easing, t);
+              const px = x1 + t * segW;
+              const py = curveBot - v * curveH;
+              if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.strokeStyle = group.color;
+            ctx.globalAlpha = isSegSel ? 0.65 : isLayerSel ? 0.3 : 0.12;
+            ctx.lineWidth = isSegSel ? 2 : 1.5;
+            ctx.stroke();
             ctx.globalAlpha = 1;
-            ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+
+            // Easing label
+            if (segW > 36) {
+              const label = EASING_LABELS[kf.easing.type] || kf.easing.type.slice(0, 3).toUpperCase();
+              ctx.font = '7px "DM Mono"';
+              ctx.textBaseline = 'bottom';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = isSegSel ? group.color : 'rgba(255,255,255,0.12)';
+              ctx.globalAlpha = isSegSel ? 0.8 : 0.5;
+              ctx.fillText(label, x1 + segW / 2, trackY + TRACK_HEIGHT - 1);
+              ctx.globalAlpha = 1;
+              ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+            }
+          } else {
+            // Simple straight line between keyframes
+            const midY = trackY + TRACK_HEIGHT / 2;
+            ctx.beginPath();
+            ctx.moveTo(x1, midY);
+            ctx.lineTo(x1 + segW, midY);
+            ctx.strokeStyle = group.color;
+            ctx.globalAlpha = isSegSel ? 0.5 : isLayerSel ? 0.2 : 0.08;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.globalAlpha = 1;
           }
         }
 

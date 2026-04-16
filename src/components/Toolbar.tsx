@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { project, addGroup, showDebug, cameraZoom, zoomCommand } from '../model/store';
+import { project, showDebug, cameraZoom, zoomCommand } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Plus, Download } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, Settings } from 'iconoir-react';
 import { UIButton } from './UI';
+import { ConnectionDropdownContent } from './ConnectionParams';
 
 interface Props {
   onExport: () => void;
@@ -33,8 +34,8 @@ export function Toolbar({ onExport }: Props) {
         <Bug width={16} height={16} />
       </UIButton>
 
-      <UIButton variant="primary" onClick={addGroup}><Plus width={16} height={16} /> Connection</UIButton>
-      <UIButton icon onClick={onExport} title="Export"><Download width={16} height={16} /></UIButton>
+      <ConnectionDropdown />
+      <UIButton variant="primary" onClick={onExport}><Download width={16} height={16} /> Export</UIButton>
     </div>
   );
 }
@@ -158,6 +159,35 @@ function SettingsDropdown() {
               {p.label}
             </button>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Connection Dropdown ───
+
+function ConnectionDropdown() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  return (
+    <div class="dropdown" ref={ref}>
+      <UIButton icon active={open} onClick={() => setOpen(!open)} title="Connection settings">
+        <Settings width={16} height={16} />
+      </UIButton>
+      {open && (
+        <div class="dropdown-menu" style={{ minWidth: '260px' }}>
+          <ConnectionDropdownContent />
         </div>
       )}
     </div>

@@ -59,7 +59,7 @@ export function togglePlayback(): void {
 }
 
 export function scrubTo(frame: number): void {
-  currentFrame.value = Math.max(0, Math.min(project.value.duration - 1, Math.round(frame)));
+  currentFrame.value = Math.max(0, Math.min(project.value.duration, Math.round(frame)));
 }
 
 export function stepForward(): void {

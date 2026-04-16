@@ -1,9 +1,9 @@
-import { currentFrame, isPlaying, isLooping, project } from '../model/store';
+import { currentFrame, isPlaying, isLooping, showEasingCurves, project } from '../model/store';
 import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward, scrubTo,
 } from '../model/playback';
-import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat } from 'iconoir-react';
+import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp } from 'iconoir-react';
 import { UIButton } from './UI';
 
 export function PlaybackControls() {
@@ -37,6 +37,9 @@ export function PlaybackControls() {
 
       <UIButton icon size="sm" active={looping} onClick={() => { isLooping.value = !isLooping.value; }} title="Toggle loop">
         <Repeat width={16} height={16} />
+      </UIButton>
+      <UIButton icon size="sm" active={showEasingCurves.value} onClick={() => { showEasingCurves.value = !showEasingCurves.value; }} title="Show easing curves">
+        <GraphUp width={16} height={16} />
       </UIButton>
 
       <div class="separator" />

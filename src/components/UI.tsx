@@ -51,7 +51,13 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
   style?: Record<string, any>;
 }) {
   const s = btnSizes[size];
-  const v = active ? btnVariants.primary : btnVariants[variant];
+  const activeStyle = {
+    color: 'var(--accent)',
+    border: '1px solid transparent',
+    background: 'var(--accent-dim)',
+    hoverBg: 'rgba(255,107,53,0.25)',
+  };
+  const v = active ? activeStyle : btnVariants[variant];
 
   return (
     <button

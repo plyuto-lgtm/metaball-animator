@@ -1,14 +1,11 @@
 import { useRef, useEffect, useState } from 'preact/hooks';
 import { project } from '../model/store';
-import { evaluateEasing } from '../engine/easing';
-import { UISlider, UISectionHeader, sectionLabel } from './UI';
+import { UISlider, sectionLabel } from './UI';
 import { NavArrowDown } from 'iconoir-react';
 import type { ConnectionParams as ConnParams, EasingConfig } from '../model/types';
 
-export function ConnectionParamsPanel({ collapsed, onToggle }: {
-  collapsed: boolean;
-  onToggle: () => void;
-}) {
+/** Dropdown content for connection settings — used inside Toolbar dropdown */
+export function ConnectionDropdownContent() {
   const [breakOpen, setBreakOpen] = useState(false);
 
   const groups = project.value.groups;
@@ -39,61 +36,50 @@ export function ConnectionParamsPanel({ collapsed, onToggle }: {
   };
 
   return (
-    <div>
-      <UISectionHeader
-        title="Connection"
-        collapsible
-        collapsed={collapsed}
-        onToggle={onToggle}
-      />
+    <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px', width: '260px' }}>
+      <UISlider label="Spread" value={conn.vFactor} min={0} max={1} step={0.01}
+        onChange={v => update('vFactor', v)} fmt={v => v.toFixed(2)} />
+      <UISlider label="Thickness" value={conn.lineThickRatio} min={0} max={3} step={0.01}
+        onChange={v => update('lineThickRatio', v)} fmt={v => v.toFixed(2)} />
 
-      {!collapsed && (
-        <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <UISlider label="Spread" value={conn.vFactor} min={0} max={1} step={0.01}
-            onChange={v => update('vFactor', v)} fmt={v => v.toFixed(2)} />
-          <UISlider label="Thickness" value={conn.lineThickRatio} min={0} max={3} step={0.01}
-            onChange={v => update('lineThickRatio', v)} fmt={v => v.toFixed(2)} />
-
-          {/* Break section — collapsible */}
-          <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}>
-            <div
-              style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                cursor: 'pointer', marginBottom: breakOpen ? '8px' : '0',
-                padding: '3px 6px', borderRadius: '3px',
-                background: breakOpen ? 'rgba(255,255,255,0.02)' : 'transparent',
-                transition: 'background 0.15s',
-              }}
-              onClick={() => setBreakOpen(!breakOpen)}
-            >
-              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
-                Break
-              </span>
-              <span style={{ color: 'var(--text-dim)', transform: breakOpen ? 'rotate(0)' : 'rotate(-90deg)', transition: 'transform 0.15s', display: 'flex' }}>
-                <NavArrowDown width={16} height={16} />
-              </span>
-            </div>
-            {breakOpen && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <UISlider label="Zone" value={conn.breakZoneFactor} min={0.2} max={3} step={0.05}
-                  onChange={v => update('breakZoneFactor', v)} fmt={v => v.toFixed(2)} />
-                <UISlider label="Reach" value={conn.breakReach} min={0.1} max={1.5} step={0.05}
-                  onChange={v => update('breakReach', v)} fmt={v => v.toFixed(2)} />
-
-                <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '6px', marginTop: '4px' }}>
-                  <div style={sectionLabel}>
-                    Break Easing
-                  </div>
-                  <BreakBezierEditor
-                    bezier={conn.breakEasing.bezier ?? [0, 0, 0.58, 1]}
-                    onChange={b => updateBreakEasing({ type: 'custom', bezier: b })}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+      {/* Break section — collapsible */}
+      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}>
+        <div
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            cursor: 'pointer', marginBottom: breakOpen ? '8px' : '0',
+            padding: '3px 6px', borderRadius: '3px',
+            background: breakOpen ? 'rgba(255,255,255,0.02)' : 'transparent',
+            transition: 'background 0.15s',
+          }}
+          onClick={() => setBreakOpen(!breakOpen)}
+        >
+          <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+            Break
+          </span>
+          <span style={{ color: 'var(--text-dim)', transform: breakOpen ? 'rotate(0)' : 'rotate(-90deg)', transition: 'transform 0.15s', display: 'flex' }}>
+            <NavArrowDown width={16} height={16} />
+          </span>
         </div>
-      )}
+        {breakOpen && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <UISlider label="Zone" value={conn.breakZoneFactor} min={0.2} max={3} step={0.05}
+              onChange={v => update('breakZoneFactor', v)} fmt={v => v.toFixed(2)} />
+            <UISlider label="Reach" value={conn.breakReach} min={0.1} max={1.5} step={0.05}
+              onChange={v => update('breakReach', v)} fmt={v => v.toFixed(2)} />
+
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '6px', marginTop: '4px' }}>
+              <div style={sectionLabel}>
+                Break Easing
+              </div>
+              <BreakBezierEditor
+                bezier={conn.breakEasing.bezier ?? [0, 0, 0.58, 1]}
+                onChange={b => updateBreakEasing({ type: 'custom', bezier: b })}
+              />
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

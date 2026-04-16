@@ -21,6 +21,7 @@ export const selectedKeyframeIds = signal<Set<string>>(new Set());
 export const selectedSegmentIdx = signal<number | null>(null);
 
 export const showDebug = signal(true);
+export const showEasingCurves = signal(false);
 
 // Camera zoom — synced from ViewportRenderer for UI display
 export const cameraZoom = signal(1);
