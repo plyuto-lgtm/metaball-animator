@@ -1,6 +1,31 @@
-import { useRef, useState } from 'preact/hooks';
+import { useRef, useState, useMemo } from 'preact/hooks';
 import { NavArrowDown } from 'iconoir-react';
 import { HexColorPicker } from 'react-colorful';
+
+/** Returns style to position a dropdown-menu above or below its trigger based on available space.
+ *  Checks against the nearest clipping ancestor (overflow:hidden parent) rather than the window. */
+export function getDropdownPosition(triggerEl: HTMLElement | null | undefined, menuHeight = 160): Record<string, string> {
+  if (!triggerEl) return { top: '100%', marginTop: '4px' };
+  const rect = triggerEl.getBoundingClientRect();
+
+  // Find the nearest clipping ancestor
+  let clipBottom = window.innerHeight;
+  let el: HTMLElement | null = triggerEl.parentElement;
+  while (el) {
+    const style = getComputedStyle(el);
+    if (style.overflow === 'hidden' || style.overflowY === 'hidden') {
+      const parentRect = el.getBoundingClientRect();
+      clipBottom = Math.min(clipBottom, parentRect.bottom);
+    }
+    el = el.parentElement;
+  }
+
+  const spaceBelow = clipBottom - rect.bottom;
+  if (spaceBelow < menuHeight + 8) {
+    return { bottom: '100%', top: 'auto', marginBottom: '4px', marginTop: '0' };
+  }
+  return { top: '100%', bottom: 'auto', marginTop: '4px', marginBottom: '0' };
+}
 
 // ─── UIButton ───
 
@@ -106,7 +131,7 @@ export function btnIconSize(size: ButtonSize = 'md'): number {
 
 // ─── UIInput ───
 
-export function UIInput({ label, value, onChange, type = 'number', min, max, step = 1, shiftStep = 10, style, placeholder }: {
+export function UIInput({ label, value, onChange, type = 'number', min, max, step = 1, shiftStep = 10, style, placeholder, inline }: {
   label?: string;
   value: number | string;
   onChange: (v: any) => void;
@@ -117,13 +142,14 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
   shiftStep?: number;
   style?: Record<string, any>;
   placeholder?: string;
+  inline?: boolean;
 }) {
   const rounded = type === 'number' ? Math.round(Number(value) * 100) / 100 : value;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', flex: 1 }}>
+    <div style={{ display: 'flex', flexDirection: inline ? 'row' : 'column', alignItems: inline ? 'center' : undefined, gap: inline ? '6px' : '3px', flex: 1 }}>
       {label && (
-        <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+        <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px', flexShrink: 0 }}>
           {label}
         </span>
       )}

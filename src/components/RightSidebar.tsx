@@ -18,17 +18,12 @@ export function RightSidebar() {
   const onPointerDown = useCallback((e: PointerEvent) => {
     const panel = panelRef.current;
     if (!panel) return;
-    // Only drag from the top 30px of the panel
     const rect = panel.getBoundingClientRect();
-    // Don't drag from interactive elements
-    const el = e.target as HTMLElement;
-    const tag = el.tagName;
-    if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SVG' || tag === 'path') return;
-    // Don't drag from clickable elements or elements inside interactive containers
-    if (el.style.cursor === 'pointer') return;
-    if (el.closest('.react-colorful') || el.closest('.color-picker-popover') || el.closest('.dropdown-menu')) return;
+    // Only drag from the top 28px of the panel (header area)
+    if (e.clientY - rect.top > 28) return;
 
     e.preventDefault();
+    window.dispatchEvent(new Event('panel-drag-start'));
     offsetRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     setDragging(true);
     setDragPos({ x: rect.left, y: rect.top });

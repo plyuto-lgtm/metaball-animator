@@ -129,6 +129,11 @@
   font-size: var(--fs-md);
   color: var(--text-dim);
   cursor: pointer;
+  transition: height 0.15s ease;
+}
+
+.easing-expanded .layer-item {
+  height: 56px;
 }
 
 .layer-item:hover {

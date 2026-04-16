@@ -20,12 +20,20 @@ export interface Keyframe {
 
 // ─── Layers & Groups ───
 
+export type RelationMode = 'all' | 'single' | 'multi';
+
+export interface CircleRelation {
+  mode: RelationMode;
+  targets: string[]; // circle IDs — used by 'single' (1 id) and 'multi' (many ids), ignored by 'all'
+}
+
 export interface CircleLayer {
   id: string;
   name: string;
   keyframes: Keyframe[];
   visible: boolean;
   locked: boolean;
+  relation: CircleRelation;
 }
 
 export type ConnectionMode = 'chain' | 'all';
@@ -77,6 +85,7 @@ export interface GroupState {
 
 // ─── Utilities ───
 
+/** Legacy: group-level connection mode pairs */
 export function getCirclePairs(count: number, mode: ConnectionMode): [number, number][] {
   const pairs: [number, number][] = [];
   if (mode === 'chain') {
@@ -85,6 +94,38 @@ export function getCirclePairs(count: number, mode: ConnectionMode): [number, nu
     for (let i = 0; i < count; i++)
       for (let j = i + 1; j < count; j++) pairs.push([i, j]);
   }
+  return pairs;
+}
+
+/** Per-circle relation-based pairs — deduplicates bidirectional links */
+export function getCirclePairsFromRelations(circles: CircleLayer[]): [number, number][] {
+  const pairSet = new Set<string>();
+  const pairs: [number, number][] = [];
+
+  const addPair = (i: number, j: number) => {
+    const key = i < j ? `${i}-${j}` : `${j}-${i}`;
+    if (!pairSet.has(key)) {
+      pairSet.add(key);
+      pairs.push(i < j ? [i, j] : [j, i]);
+    }
+  };
+
+  for (let i = 0; i < circles.length; i++) {
+    const rel = circles[i].relation;
+    if (rel.mode === 'all') {
+      // Connect with every other circle
+      for (let j = 0; j < circles.length; j++) {
+        if (j !== i) addPair(i, j);
+      }
+    } else {
+      // 'single' or 'multi' — connect with specified targets
+      for (const targetId of rel.targets) {
+        const j = circles.findIndex(c => c.id === targetId);
+        if (j >= 0 && j !== i) addPair(i, j);
+      }
+    }
+  }
+
   return pairs;
 }
 
@@ -102,6 +143,8 @@ export const DEFAULT_CONNECTION: ConnectionParams = {
 };
 
 export const DEFAULT_EASING: EasingConfig = { type: 'ease-in-out' };
+
+export const DEFAULT_RELATION: CircleRelation = { mode: 'all', targets: [] };
 
 const GROUP_COLORS = [
   '#e8e4de', '#4ecdc4', '#ff6b35', '#ffe66d',

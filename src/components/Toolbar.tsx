@@ -78,7 +78,7 @@ function ZoomDropdown() {
         {Math.round(zoom * 100)}%
       </button>
       {open && (
-        <div class="dropdown-menu">
+        <div class="dropdown-menu" style={{ top: '100%', marginTop: '4px' }}>
           {ZOOM_PRESETS.map(p => (
             <button
               key={p.label}
@@ -138,7 +138,7 @@ function SettingsDropdown() {
         {vp.width}×{vp.height}
       </button>
       {open && (
-        <div class="dropdown-menu" style={{ left: 0, right: 'auto', minWidth: '180px' }}>
+        <div class="dropdown-menu" style={{ left: 0, right: 'auto', minWidth: '180px', top: '100%', marginTop: '4px' }}>
           <div style={{ padding: '6px 12px', display: 'flex', gap: '6px', alignItems: 'center' }}>
             <input
               type="number" value={vp.width} min={100} max={7680}
@@ -189,7 +189,7 @@ function ConnectionDropdown() {
         <Settings width={16} height={16} />
       </UIButton>
       {open && (
-        <div class="dropdown-menu" style={{ minWidth: '260px' }}>
+        <div class="dropdown-menu" style={{ minWidth: '260px', top: '100%', marginTop: '4px' }}>
           <ConnectionDropdownContent />
         </div>
       )}

@@ -1,10 +1,10 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
 import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, snapToPixel } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
-import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
-import { Trash } from 'iconoir-react';
-import type { EasingConfig, CircleLayer } from '../model/types';
+import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel, getDropdownPosition } from './UI';
+import { Trash, NavArrowDown } from 'iconoir-react';
+import type { EasingConfig, CircleLayer, RelationMode } from '../model/types';
 
 export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
@@ -61,7 +61,7 @@ export function KeyframeEditor() {
   if (segIdx !== null && segIdx >= 0 && segIdx < layer.keyframes.length - 1) {
     return <SegmentEditor groupId={groupId} layerId={layerId!} layer={layer} segIdx={segIdx} />;
   }
-  return <CirclePropertyEditor groupId={groupId} layerId={layerId!} layer={layer} />;
+  return <CirclePropertyEditor groupId={groupId} layerId={layerId!} layer={layer} group={group} />;
 }
 
 // ─── Group Properties Panel ───
@@ -177,8 +177,8 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
 
 // ─── Circle Property Editor ───
 
-function CirclePropertyEditor({ groupId, layerId, layer }: {
-  groupId: string; layerId: string; layer: CircleLayer;
+function CirclePropertyEditor({ groupId, layerId, layer, group }: {
+  groupId: string; layerId: string; layer: CircleLayer; group: import('../model/types').MetaballGroup;
 }) {
   const frame = currentFrame.value;
   const kfAtFrame = layer.keyframes.find(k => k.frame === frame);
@@ -234,18 +234,17 @@ function CirclePropertyEditor({ groupId, layerId, layer }: {
         </div>
       </div>
 
-      <div>
-        <div style={sectionLabel}>Position</div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <UIInput label="X" value={snapToPixel.value ? Math.round(interpolated.x) : interpolated.x} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ x: v })} />
-          <UIInput label="Y" value={snapToPixel.value ? Math.round(interpolated.y) : interpolated.y} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ y: v })} />
-        </div>
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <UIInput label="X" value={snapToPixel.value ? Math.round(interpolated.x) : interpolated.x} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ x: v })} inline />
+        <UIInput label="Y" value={snapToPixel.value ? Math.round(interpolated.y) : interpolated.y} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ y: v })} inline />
       </div>
 
-      <div>
-        <div style={sectionLabel}>Radius</div>
-        <UIInput value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} />
-      </div>
+      <UIInput label="R" value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} inline />
+
+      {/* Relation — show when group has 2+ circles */}
+      {group.circles.length >= 2 && (
+        <RelationEditor layer={layer} group={group} />
+      )}
 
       {!isOnKeyframe && (
         <div style={{
@@ -257,6 +256,146 @@ function CirclePropertyEditor({ groupId, layerId, layer }: {
           Editing will create a keyframe at frame {frame}
         </div>
       )}
+    </div>
+  );
+}
+
+// ─── Relation Editor ───
+
+const RELATION_LABELS: Record<RelationMode, string> = {
+  all: 'All to All',
+  single: 'Single (1→1)',
+  multi: 'Multiple (1→N)',
+};
+
+function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof project.value.groups[0] }) {
+  const [modeOpen, setModeOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const rel = layer.relation;
+  const otherCircles = group.circles.filter(c => c.id !== layer.id);
+
+  // Close on outside click (deferred to avoid catching the opening click)
+  useEffect(() => {
+    if (!modeOpen) return;
+    let id: number;
+    const close = (e: MouseEvent) => {
+      if (!dropdownRef.current?.contains(e.target as Node)) setModeOpen(false);
+    };
+    id = requestAnimationFrame(() => {
+      document.addEventListener('mousedown', close);
+    });
+    return () => { cancelAnimationFrame(id); document.removeEventListener('mousedown', close); };
+  }, [modeOpen]);
+
+  // Close on panel drag
+  useEffect(() => {
+    const close = () => setModeOpen(false);
+    window.addEventListener('panel-drag-start', close);
+    return () => window.removeEventListener('panel-drag-start', close);
+  }, []);
+
+  const updateRelation = (patch: Partial<typeof rel>) => {
+    const p = project.value;
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => {
+        if (g.id !== group.id) return g;
+        return {
+          ...g,
+          circles: g.circles.map(c => {
+            if (c.id !== layer.id) return c;
+            return { ...c, relation: { ...c.relation, ...patch } };
+          }),
+        };
+      }),
+    };
+  };
+
+  const setMode = (mode: RelationMode) => {
+    const patch: Partial<typeof rel> = { mode };
+    // Reset targets when switching modes
+    if (mode === 'all') patch.targets = [];
+    else if (mode === 'single') patch.targets = otherCircles.length > 0 ? [otherCircles[0].id] : [];
+    else if (mode === 'multi') patch.targets = otherCircles.map(c => c.id);
+    updateRelation(patch);
+    setModeOpen(false);
+  };
+
+  const toggleTarget = (id: string) => {
+    const targets = rel.targets.includes(id)
+      ? rel.targets.filter(t => t !== id)
+      : [...rel.targets, id];
+    updateRelation({ targets });
+  };
+
+  const setTarget = (id: string) => {
+    updateRelation({ targets: [id] });
+  };
+
+  return (
+    <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}>
+      <div style={sectionLabel}>Relation</div>
+
+      {/* Mode dropdown */}
+      <div class="dropdown" ref={dropdownRef} style={{ position: 'relative', width: '100%' }}>
+        <button
+          onClick={(e) => { e.stopPropagation(); setModeOpen(!modeOpen); }}
+          style={{
+            width: '100%', height: '24px', display: 'flex', alignItems: 'center',
+            justifyContent: 'space-between', padding: '0 8px',
+            fontSize: 'var(--fs-sm)', color: 'var(--text)',
+            background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)',
+            borderRadius: '3px', cursor: 'pointer',
+          }}
+        >
+          <span>{RELATION_LABELS[rel.mode]}</span>
+          <NavArrowDown width={12} height={12} style={{ opacity: 0.4 }} />
+        </button>
+        {modeOpen && (
+          <div class="dropdown-menu" style={{ left: 0, right: 0, minWidth: 'auto', ...getDropdownPosition(dropdownRef.current, 120) }}>
+            {(['all', 'single', 'multi'] as RelationMode[]).map(mode => (
+              <button
+                key={mode}
+                class={`dropdown-item ${rel.mode === mode ? 'active' : ''}`}
+                onClick={(e) => { e.stopPropagation(); setMode(mode); }}
+              >
+                {RELATION_LABELS[mode]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Target selection for single/multi */}
+      {rel.mode !== 'all' && otherCircles.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '6px' }}>
+          {otherCircles.map(c => {
+            const isSelected = rel.targets.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                onClick={(e) => { e.stopPropagation(); rel.mode === 'single' ? setTarget(c.id) : toggleTarget(c.id); }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  height: '22px', padding: '0 6px',
+                  fontSize: 'var(--fs-sm)', color: isSelected ? 'var(--text)' : 'var(--text-dim)',
+                  background: isSelected ? 'rgba(255,255,255,0.06)' : 'transparent',
+                  border: 'none', borderRadius: '3px', cursor: 'pointer',
+                  textAlign: 'left', width: '100%',
+                }}
+              >
+                <span style={{
+                  width: '6px', height: '6px', borderRadius: '50%',
+                  background: isSelected ? group.color : 'rgba(255,255,255,0.15)',
+                  flexShrink: 0,
+                }} />
+                {c.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
     </div>
   );
 }

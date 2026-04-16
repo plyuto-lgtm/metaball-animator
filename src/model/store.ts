@@ -1,6 +1,6 @@
 import { signal, computed } from '@preact/signals';
 import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, CircleLayer } from './types';
-import { DEFAULT_CONNECTION, DEFAULT_EASING, nextGroupColor, uid } from './types';
+import { DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, nextGroupColor, uid } from './types';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { pushSnapshot } from './history';
 
@@ -80,6 +80,7 @@ export function createGroup(
       keyframes: [{ frame: 0, x: pos.x, y: pos.y, radius: pos.r, easing: { ...DEFAULT_EASING } }],
       visible: true,
       locked: false,
+      relation: { ...DEFAULT_RELATION },
     })),
     connection: { ...DEFAULT_CONNECTION },
     visible: true,
@@ -131,6 +132,7 @@ export function addCircleToGroup(groupId: string): void {
         }],
         visible: true,
         locked: false,
+        relation: { ...DEFAULT_RELATION },
       };
       return { ...g, circles: [...g.circles, newCircle] };
     }),

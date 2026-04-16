@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'preact/hooks';
+import { showEasingCurves } from '../model/store';
 import { PlaybackControls } from './PlaybackControls';
 import { LayerList } from './LayerList';
 import { TimelineCanvasRenderer } from '../renderer/timeline-canvas';
@@ -48,7 +49,7 @@ export function Timeline() {
       {/* Height drag handle */}
       <div class="resize-handle-h" onPointerDown={onResizeHeight} />
       <PlaybackControls />
-      <div class="timeline-body">
+      <div class={`timeline-body ${showEasingCurves.value ? 'easing-expanded' : ''}`}>
         <LayerList />
         <div class="track-area">
           <canvas ref={canvasRef} />

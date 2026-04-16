@@ -3,7 +3,7 @@ import type { EasingConfig, EasingType } from '../model/types';
 import { evaluateEasing } from '../engine/easing';
 import { DEFAULT_SPRING } from '../engine/easing';
 import { NavArrowDown } from 'iconoir-react';
-import { UIButton, UISlider } from './UI';
+import { UIButton, UISlider, getDropdownPosition } from './UI';
 
 interface Props {
   value: EasingConfig;
@@ -33,6 +33,13 @@ export function EasingPicker({ value, onChange }: Props) {
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
 
+  // Close on panel drag
+  useEffect(() => {
+    const close = () => setOpen(false);
+    window.addEventListener('panel-drag-start', close);
+    return () => window.removeEventListener('panel-drag-start', close);
+  }, []);
+
   const currentLabel = PRESETS.find(p => p.type === value.type)?.label ?? 'Custom';
 
   return (
@@ -49,7 +56,7 @@ export function EasingPicker({ value, onChange }: Props) {
           </span>
         </UIButton>
         {open && (
-          <div class="dropdown-menu" style={{ left: 0, right: 0, minWidth: 0 }}>
+          <div class="dropdown-menu" style={{ left: 0, right: 0, minWidth: 0, ...getDropdownPosition(ref.current, 200) }}>
             {PRESETS.map(p => (
               <button
                 key={p.label}

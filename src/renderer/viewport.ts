@@ -3,7 +3,7 @@ import {
   metaball, conicalStub, dist, maxConnectionDist,
   type Circle, type MetaballResult, type ConicalStubResult, type Point,
 } from '../engine/metaball';
-import { getCirclePairs } from '../model/types';
+import { getCirclePairsFromRelations } from '../model/types';
 import type { GroupState, ConnectionParams } from '../model/types';
 import {
   frameStates, currentFrame, project, showDebug,
@@ -190,7 +190,7 @@ export class ViewportRenderer {
       const groupData = groups.find(g => g.id === gs.groupId);
       const blobColor = groupData?.color ?? '#e8e4de';
       const px = 0.75 / this.cam.zoom;
-      const pairs = getCirclePairs(circles.length, conn.mode);
+      const pairs = groupData ? getCirclePairsFromRelations(groupData.circles) : [];
 
       // Draw all circles as base
       for (const c of circles) this.drawCircle(ctx, c, blobColor);

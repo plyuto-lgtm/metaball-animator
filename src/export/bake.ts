@@ -1,5 +1,5 @@
 import type { Project, ConnectionParams } from '../model/types';
-import { getCirclePairs } from '../model/types';
+import { getCirclePairsFromRelations } from '../model/types';
 import { interpolateKeyframes } from '../engine/interpolation';
 import {
   metaball, conicalStub, dist, maxConnectionDist,
@@ -53,7 +53,8 @@ export function bakeFrames(proj: Project): BakedFrame[] {
       });
       const conn = group.connection;
 
-      const shapes = computeGroupShapes(circles, conn);
+      const pairs = getCirclePairsFromRelations(group.circles);
+      const shapes = computeGroupShapes(circles, conn, pairs);
       groups.push({ groupId: group.id, shapes });
     }
 
@@ -63,16 +64,13 @@ export function bakeFrames(proj: Project): BakedFrame[] {
   return frames;
 }
 
-function computeGroupShapes(circles: Circle[], conn: ConnectionParams): BakedShape[] {
+function computeGroupShapes(circles: Circle[], conn: ConnectionParams, pairs: [number, number][]): BakedShape[] {
   const shapes: BakedShape[] = [];
 
   // Add ellipses for all circles
   for (const c of circles) {
     shapes.push({ type: 'ellipse', cx: c.x, cy: c.y, rx: c.r, ry: c.r });
   }
-
-  // Add bridges/stubs for each pair
-  const pairs = getCirclePairs(circles.length, conn.mode);
   for (const [i, j] of pairs) {
     const c1 = circles[i], c2 = circles[j];
     const d = dist(c1, c2);

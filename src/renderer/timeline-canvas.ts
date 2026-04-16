@@ -5,7 +5,8 @@ import { pushSnapshot } from '../model/history';
 import type { CircleLayer } from '../model/types';
 
 const RULER_HEIGHT = 32;
-const TRACK_HEIGHT = 28;       // matches layer-item height in CSS
+const TRACK_HEIGHT_NORMAL = 28;
+const TRACK_HEIGHT_CURVES = 56;
 const GROUP_HEADER_HEIGHT = 30; // matches layer-group-header height in CSS
 const DIAMOND_SIZE = 7;
 const DEFAULT_PPF = 8;
@@ -33,8 +34,9 @@ export class TimelineCanvasRenderer {
   private rafId = 0;
 
   // Interaction modes
-  private mode: 'idle' | 'scrub' | 'drag-kf' = 'idle';
+  private mode: 'idle' | 'scrub' | 'drag-kf' | 'drag-seg' = 'idle';
   private dragKf: { groupId: string; layerId: string; origFrame: number; kfIdx: number } | null = null;
+  private dragSeg: { groupId: string; layerId: string; segIdx: number; startFrame: number; endFrame: number; anchorX: number; wallLeft: number; wallRight: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -89,6 +91,48 @@ export class TimelineCanvasRenderer {
       return;
     }
 
+    // Segment first — uses 0.3-frame buffer from each diamond end,
+    // so clicking on a diamond (frame distance < 0.3) falls through to keyframe hit
+    const segHit = this.hitTestSegment(x, y);
+    if (segHit) {
+      selectedGroupId.value = segHit.groupId;
+      selectedLayerId.value = segHit.layerId;
+      selectedSegmentIdx.value = segHit.segmentIdx;
+
+      // Start segment drag
+      const group = project.value.groups.find(g => g.id === segHit.groupId);
+      const layer = group?.circles.find(c => c.id === segHit.layerId);
+      if (layer) {
+        pushSnapshot();
+        const kf = layer.keyframes[segHit.segmentIdx];
+        const nextKf = layer.keyframes[segHit.segmentIdx + 1];
+        // Find walls: nearest keyframes outside the segment
+        let wallLeft = 0;
+        for (let i = segHit.segmentIdx - 1; i >= 0; i--) {
+          wallLeft = layer.keyframes[i].frame;
+          break;
+        }
+        let wallRight = project.value.duration - 1;
+        for (let i = segHit.segmentIdx + 2; i < layer.keyframes.length; i++) {
+          wallRight = layer.keyframes[i].frame;
+          break;
+        }
+        this.mode = 'drag-seg';
+        this.dragSeg = {
+          groupId: segHit.groupId,
+          layerId: segHit.layerId,
+          segIdx: segHit.segmentIdx,
+          startFrame: kf.frame,
+          endFrame: nextKf.frame,
+          anchorX: x,
+          wallLeft,
+          wallRight,
+        };
+        this.canvas.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
+
     // Keyframe diamond → select + start drag
     const kfHit = this.hitTestKeyframe(x, y);
     if (kfHit) {
@@ -110,15 +154,6 @@ export class TimelineCanvasRenderer {
       return;
     }
 
-    // Segment → select segment
-    const segHit = this.hitTestSegment(x, y);
-    if (segHit) {
-      selectedGroupId.value = segHit.groupId;
-      selectedLayerId.value = segHit.layerId;
-      selectedSegmentIdx.value = segHit.segmentIdx;
-      return;
-    }
-
     // Empty area → scrub
     selectedSegmentIdx.value = null;
     this.mode = 'scrub';
@@ -132,12 +167,18 @@ export class TimelineCanvasRenderer {
     } else if (this.mode === 'drag-kf' && this.dragKf) {
       const newFrame = Math.max(0, this.xToFrame(e.offsetX));
       this.moveKeyframe(this.dragKf, newFrame);
+    } else if (this.mode === 'drag-seg' && this.dragSeg) {
+      this.moveSegment(e.offsetX);
     }
   };
 
   private onPointerUp = (): void => {
+    if (this.mode === 'drag-seg') {
+      this.finalizeSegmentDrag();
+    }
     this.mode = 'idle';
     this.dragKf = null;
+    this.dragSeg = null;
   };
 
   private onWheel = (e: WheelEvent): void => {
@@ -199,16 +240,87 @@ export class TimelineCanvasRenderer {
     scrubTo(clampedFrame);
   }
 
+  // ─── Segment Dragging ───
+
+  private moveSegment(mouseX: number): void {
+    const seg = this.dragSeg!;
+    const deltaFrames = Math.round((mouseX - seg.anchorX) / this.ppf);
+    if (deltaFrames === 0) return;
+
+    // Clamp: segment start can't go below wallLeft, segment end can't go above wallRight
+    const minDelta = seg.wallLeft - seg.startFrame;
+    const maxDelta = seg.wallRight - seg.endFrame;
+    const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaFrames));
+    if (clampedDelta === 0) return;
+
+    const newStart = seg.startFrame + clampedDelta;
+    const newEnd = seg.endFrame + clampedDelta;
+
+    const p = project.value;
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => {
+        if (g.id !== seg.groupId) return g;
+        return {
+          ...g,
+          circles: g.circles.map(l => {
+            if (l.id !== seg.layerId) return l;
+            const kfs = [...l.keyframes];
+            kfs[seg.segIdx] = { ...kfs[seg.segIdx], frame: newStart };
+            kfs[seg.segIdx + 1] = { ...kfs[seg.segIdx + 1], frame: newEnd };
+            return { ...l, keyframes: kfs };
+          }),
+        };
+      }),
+    };
+
+    seg.anchorX += clampedDelta * this.ppf;
+    seg.startFrame = newStart;
+    seg.endFrame = newEnd;
+  }
+
+  /** On drop: if segment landed on a neighbor, remove that neighbor */
+  private finalizeSegmentDrag(): void {
+    const seg = this.dragSeg;
+    if (!seg) return;
+
+    const p = project.value;
+    const startOnWall = seg.startFrame === seg.wallLeft && seg.wallLeft > 0;
+    const endOnWall = seg.endFrame === seg.wallRight && seg.wallRight < p.duration - 1;
+    if (!startOnWall && !endOnWall) return;
+
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => {
+        if (g.id !== seg.groupId) return g;
+        return {
+          ...g,
+          circles: g.circles.map(l => {
+            if (l.id !== seg.layerId) return l;
+            const kfs = l.keyframes.filter((k, i) => {
+              // Remove the wall keyframe that was overridden (not part of the segment)
+              if (startOnWall && i !== seg.segIdx && k.frame === seg.wallLeft) return false;
+              if (endOnWall && i !== seg.segIdx + 1 && k.frame === seg.wallRight) return false;
+              return true;
+            });
+            return { ...l, keyframes: kfs };
+          }),
+        };
+      }),
+    };
+  }
+
   // ─── Hit Testing ───
 
   private hitTestKeyframe(x: number, y: number): { groupId: string; layerId: string; frame: number; kfIdx: number } | null {
     const groups = project.value.groups;
+    const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let trackY = RULER_HEIGHT;
 
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of group.circles) {
-        const cy = trackY + TRACK_HEIGHT / 2;
+        const cy = trackY + trackH / 2;
         for (let ki = 0; ki < layer.keyframes.length; ki++) {
           const kf = layer.keyframes[ki];
           const kx = this.frameToX(kf.frame);
@@ -216,7 +328,7 @@ export class TimelineCanvasRenderer {
             return { groupId: group.id, layerId: layer.id, frame: kf.frame, kfIdx: ki };
           }
         }
-        trackY += TRACK_HEIGHT;
+        trackY += trackH;
       }
     }
     return null;
@@ -224,22 +336,30 @@ export class TimelineCanvasRenderer {
 
   private hitTestSegment(x: number, y: number): { groupId: string; layerId: string; segmentIdx: number } | null {
     const groups = project.value.groups;
+    const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let trackY = RULER_HEIGHT;
+
+    // Convert click to frame, then find which segment it falls in
+    const clickFrame = (x - LEFT_MARGIN + this.scrollX) / this.ppf;
 
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of group.circles) {
-        const cy = trackY + TRACK_HEIGHT / 2;
-        if (Math.abs(y - cy) < TRACK_HEIGHT / 2) {
+        const cy = trackY + trackH / 2;
+        if (Math.abs(y - cy) < trackH / 2) {
           for (let i = 0; i < layer.keyframes.length - 1; i++) {
-            const x1 = this.frameToX(layer.keyframes[i].frame);
-            const x2 = this.frameToX(layer.keyframes[i + 1].frame);
-            if (x > x1 + DIAMOND_SIZE && x < x2 - DIAMOND_SIZE) {
+            const kf = layer.keyframes[i];
+            const nextKf = layer.keyframes[i + 1];
+            // Skip segment if keyframes have identical values (no transition)
+            if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
+            const f1 = kf.frame;
+            const f2 = nextKf.frame;
+            if (clickFrame > f1 + 0.3 && clickFrame < f2 - 0.3) {
               return { groupId: group.id, layerId: layer.id, segmentIdx: i };
             }
           }
         }
-        trackY += TRACK_HEIGHT;
+        trackY += trackH;
       }
     }
     return null;
@@ -258,6 +378,7 @@ export class TimelineCanvasRenderer {
   render(): void {
     const ctx = this.ctx;
     const W = this.width, H = this.height;
+    const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
@@ -368,82 +489,122 @@ export class TimelineCanvasRenderer {
       // Layer tracks
       for (const layer of group.circles) {
         const isLayerSel = selLayer === layer.id;
-        const cy = trackY + TRACK_HEIGHT / 2;
+        const cy = trackY + trackH / 2;
 
         // Track bg
         if (isLayerSel) {
           ctx.fillStyle = 'rgba(255,107,53,0.04)';
-          ctx.fillRect(0, trackY, W, TRACK_HEIGHT);
+          ctx.fillRect(0, trackY, W, trackH);
         }
 
         // Track bottom divider
-        ctx.beginPath(); ctx.moveTo(0, trackY + TRACK_HEIGHT);
-        ctx.lineTo(W, trackY + TRACK_HEIGHT);
+        ctx.beginPath(); ctx.moveTo(0, trackY + trackH);
+        ctx.lineTo(W, trackY + trackH);
         ctx.strokeStyle = 'rgba(255,255,255,0.03)'; ctx.lineWidth = 1; ctx.stroke();
 
         // ── Segments ──
         for (let i = 0; i < layer.keyframes.length - 1; i++) {
           const kf = layer.keyframes[i];
           const nextKf = layer.keyframes[i + 1];
+
+          // Skip segment if keyframes have identical values (no transition)
+          if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
+
           const x1 = this.frameToX(kf.frame);
           const x2 = this.frameToX(nextKf.frame);
           const segW = x2 - x1;
-          if (x2 < 0 || x1 > W || segW < 4) continue;
+          if (x2 < 0 || x1 > W) continue;
 
           const isSegSel = isLayerSel && selSegment === i;
+          const tooNarrow = segW < DIAMOND_SIZE * 2;
 
           // Segment highlight
-          if (isSegSel) {
+          if (isSegSel && !tooNarrow) {
             ctx.fillStyle = 'rgba(255,107,53,0.08)';
             const r = 3;
-            this.roundRect(ctx, x1 + 1, trackY + 3, segW - 2, TRACK_HEIGHT - 6, r);
+            this.roundRect(ctx, x1 + 1, trackY + 3, segW - 2, trackH - 6, r);
             ctx.fill();
             ctx.strokeStyle = 'rgba(255,107,53,0.25)';
             ctx.lineWidth = 1;
-            this.roundRect(ctx, x1 + 1, trackY + 3, segW - 2, TRACK_HEIGHT - 6, r);
+            this.roundRect(ctx, x1 + 1, trackY + 3, segW - 2, trackH - 6, r);
             ctx.stroke();
           }
 
-          if (showEasingCurves.value) {
-            // Easing curve
-            const curveH = TRACK_HEIGHT - 12;
-            const curveBot = trackY + TRACK_HEIGHT - 6;
-            ctx.beginPath();
-            const steps = Math.max(8, Math.min(40, Math.floor(segW / 3)));
-            for (let s = 0; s <= steps; s++) {
-              const t = s / steps;
-              const v = evaluateEasing(kf.easing, t);
-              const px = x1 + t * segW;
-              const py = curveBot - v * curveH;
-              if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-            }
-            ctx.strokeStyle = group.color;
-            ctx.globalAlpha = isSegSel ? 0.65 : isLayerSel ? 0.3 : 0.12;
-            ctx.lineWidth = isSegSel ? 2 : 1.5;
-            ctx.stroke();
-            ctx.globalAlpha = 1;
+          if (showEasingCurves.value && !tooNarrow) {
+            // Value graph — show actual interpolated x, y, r curves
+            const PAD = 6;
+            const curveH = trackH - PAD * 2;
+            const curveTop = trackY + PAD;
+            const steps = Math.max(12, Math.min(60, Math.floor(segW / 2)));
 
-            // Easing label
-            if (segW > 36) {
-              const label = EASING_LABELS[kf.easing.type] || kf.easing.type.slice(0, 3).toUpperCase();
-              ctx.font = '7px "DM Mono"';
-              ctx.textBaseline = 'bottom';
-              ctx.textAlign = 'center';
-              ctx.fillStyle = isSegSel ? group.color : 'rgba(255,255,255,0.12)';
-              ctx.globalAlpha = isSegSel ? 0.8 : 0.5;
-              ctx.fillText(label, x1 + segW / 2, trackY + TRACK_HEIGHT - 1);
+            // Properties to graph: [key, startVal, endVal, color]
+            const props: [string, number, number, string][] = [
+              ['x', kf.x, nextKf.x, '#ff6b6b'],       // red
+              ['y', kf.y, nextKf.y, '#51cf66'],       // green
+              ['r', kf.radius, nextKf.radius, '#339af0'], // blue
+            ];
+
+            // Compute global range across this layer's keyframes for normalization
+            // Use the range visible across ALL segments so curves stay consistent
+            const allKfs = layer.keyframes;
+            let globalMin = Infinity, globalMax = -Infinity;
+            for (const k of allKfs) {
+              globalMin = Math.min(globalMin, k.x, k.y, k.radius);
+              globalMax = Math.max(globalMax, k.x, k.y, k.radius);
+            }
+            // Add some padding to the range
+            const range = globalMax - globalMin || 1;
+            const rangeMin = globalMin - range * 0.1;
+            const rangeMax = globalMax + range * 0.1;
+            const rangeSpan = rangeMax - rangeMin;
+
+            const mapY = (val: number) => curveTop + curveH - ((val - rangeMin) / rangeSpan) * curveH;
+
+            for (const [key, v0, v1, color] of props) {
+              // Skip flat curves (no change)
+              if (Math.abs(v0 - v1) < 0.01) continue;
+
+              ctx.beginPath();
+              for (let s = 0; s <= steps; s++) {
+                const t = s / steps;
+                const eased = evaluateEasing(kf.easing, t);
+                const val = v0 + (v1 - v0) * eased;
+                const px = x1 + t * segW;
+                const py = mapY(val);
+                if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+              }
+              ctx.strokeStyle = color;
+              ctx.globalAlpha = isSegSel ? 0.8 : isLayerSel ? 0.4 : 0.15;
+              ctx.lineWidth = isSegSel ? 2 : 1.5;
+              ctx.stroke();
               ctx.globalAlpha = 1;
+            }
+
+            // Value labels at segment start
+            if (segW > 50 && isLayerSel) {
+              ctx.font = '7px "DM Mono"';
+              ctx.textBaseline = 'middle';
+              ctx.textAlign = 'left';
+              let labelY = 0;
+              for (const [key, v0, v1, color] of props) {
+                if (Math.abs(v0 - v1) < 0.01) continue;
+                const py = mapY(v0);
+                ctx.fillStyle = color;
+                ctx.globalAlpha = isSegSel ? 0.8 : 0.4;
+                ctx.fillText(key.toUpperCase(), x1 + 3, py);
+                ctx.globalAlpha = 1;
+              }
               ctx.textAlign = 'left'; ctx.textBaseline = 'top';
             }
           } else {
-            // Simple straight line between keyframes
-            const midY = trackY + TRACK_HEIGHT / 2;
+            // Straight line between keyframes
+            const midY = trackY + trackH / 2;
             ctx.beginPath();
             ctx.moveTo(x1, midY);
-            ctx.lineTo(x1 + segW, midY);
+            ctx.lineTo(x2, midY);
             ctx.strokeStyle = group.color;
-            ctx.globalAlpha = isSegSel ? 0.5 : isLayerSel ? 0.2 : 0.08;
-            ctx.lineWidth = 1;
+            ctx.globalAlpha = isSegSel ? 0.5 : isLayerSel ? 0.25 : 0.12;
+            ctx.lineWidth = isSegSel ? 2 : 1;
             ctx.stroke();
             ctx.globalAlpha = 1;
           }
@@ -482,7 +643,7 @@ export class TimelineCanvasRenderer {
           ctx.restore();
         }
 
-        trackY += TRACK_HEIGHT;
+        trackY += trackH;
       }
     }
 
