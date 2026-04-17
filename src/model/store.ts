@@ -62,7 +62,7 @@ export function createDefaultProject(): Project {
     { x: 600, y: 300, r: 55 },
   ]);
   return {
-    name: 'Untitled',
+    name: 'Metaballer',
     fps: 30,
     duration: 90, // 3 seconds at 30fps
     groups: [g],
