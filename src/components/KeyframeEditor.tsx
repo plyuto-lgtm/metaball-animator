@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
@@ -20,7 +20,10 @@ export function KeyframeEditor() {
     ? (group.circles.find(c => c.id === layerId))
     : undefined;
 
-  // Delete keyframe (layer selected) or group (group selected) with Delete/Backspace key
+  // Delete/Backspace behaviour:
+  //  - no layer selected  → remove the whole group
+  //  - layer + current frame has a removable keyframe → remove the keyframe
+  //  - layer otherwise   → remove the circle itself
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
@@ -34,21 +37,28 @@ export function KeyframeEditor() {
 
       const frame = currentFrame.value;
       const kf = layer.keyframes.find(k => k.frame === frame);
-      if (!kf || layer.keyframes.length <= 1) return;
+      const canRemoveKeyframe = kf && layer.keyframes.length > 1;
 
       e.preventDefault();
-      const p = project.value;
-      project.value = {
-        ...p,
-        groups: p.groups.map(g => {
-          if (g.id !== groupId) return g;
-          const patchLayer = (l: CircleLayer): CircleLayer => {
-            if (l.id !== layerId) return l;
-            return { ...l, keyframes: l.keyframes.filter(k => k.frame !== frame) };
-          };
-          return { ...g, circles: g.circles.map(c => patchLayer(c)) };
-        }),
-      };
+      if (canRemoveKeyframe) {
+        const p = project.value;
+        project.value = {
+          ...p,
+          groups: p.groups.map(g => {
+            if (g.id !== groupId) return g;
+            const patchLayer = (l: CircleLayer): CircleLayer => {
+              if (l.id !== layerId) return l;
+              return { ...l, keyframes: l.keyframes.filter(k => k.frame !== frame) };
+            };
+            return { ...g, circles: g.circles.map(c => patchLayer(c)) };
+          }),
+        };
+        return;
+      }
+
+      // Fall-through: delete the circle layer itself.
+      removeCircleFromGroup(groupId, layer.id);
+      selectedLayerId.value = null;
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -287,13 +297,71 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
     };
   };
 
+  // Bulk connect / disconnect this layer against every other circle in
+  // the group. Mirrors on both sides so the graph stays symmetric.
+  const setAllTargets = (connect: boolean) => {
+    const p = project.value;
+    const otherIds = otherCircles.map(c => c.id);
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => {
+        if (g.id !== group.id) return g;
+        return {
+          ...g,
+          circles: g.circles.map(c => {
+            if (c.id === layer.id) {
+              return {
+                ...c,
+                relation: { ...c.relation, targets: connect ? [...otherIds] : [] },
+              };
+            }
+            const had = c.relation.targets.includes(layer.id);
+            if (connect && !had) {
+              return { ...c, relation: { ...c.relation, targets: [...c.relation.targets, layer.id] } };
+            }
+            if (!connect && had) {
+              return {
+                ...c,
+                relation: { ...c.relation, targets: c.relation.targets.filter(t => t !== layer.id) },
+              };
+            }
+            return c;
+          }),
+        };
+      }),
+    };
+  };
+
+  const allConnected = otherCircles.length > 0 && otherCircles.every(c => rel.targets.includes(c.id));
+  const noneConnected = rel.targets.length === 0;
+
   return (
     <div
       style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}
       onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
       onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
     >
-      <div style={sectionLabel}>Connects to</div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+        <div style={sectionLabel}>Connects to</div>
+        <div style={{ display: 'flex', gap: '4px' }}>
+          <button
+            onClick={(e) => { e.stopPropagation(); setAllTargets(true); }}
+            disabled={allConnected}
+            style={miniBtnStyle(allConnected)}
+            title="Connect to all circles"
+          >
+            All
+          </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); setAllTargets(false); }}
+            disabled={noneConnected}
+            style={miniBtnStyle(noneConnected)}
+            title="Disconnect from all circles"
+          >
+            None
+          </button>
+        </div>
+      </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
         {otherCircles.map(c => {
           const isConnected = rel.targets.includes(c.id);
@@ -324,4 +392,20 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
       </div>
     </div>
   );
+}
+
+// ─── Mini button style for the Select/Deselect all controls ───
+function miniBtnStyle(disabled: boolean): Record<string, string> {
+  return {
+    height: '18px',
+    padding: '0 6px',
+    fontSize: 'var(--fs-sm)',
+    color: disabled ? 'var(--text-dim)' : 'var(--text)',
+    background: 'transparent',
+    border: '1px solid rgba(255,255,255,0.1)',
+    borderRadius: '3px',
+    cursor: disabled ? 'default' : 'pointer',
+    opacity: disabled ? '0.4' : '1',
+    lineHeight: '1',
+  };
 }

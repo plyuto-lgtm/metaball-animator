@@ -1,7 +1,7 @@
 import { Camera, createCamera, screenToWorld, applyCamera } from '../engine/camera';
 import {
   metaball, conicalStub, dist, maxConnectionDist,
-  mergeTangents, bridgeSources, stubSource,
+  mergeTangents, bridgeSources, stubSource, capBridgeHandles, capConeHandles,
   type Circle, type MetaballResult, type ConicalStubResult, type Point, type MergeSource,
 } from '../engine/metaball';
 import { getCirclePairsFromRelations } from '../model/types';
@@ -43,6 +43,7 @@ export class ViewportRenderer {
     this.height = rect.height;
     this.canvas.width = this.width * this.dpr;
     this.canvas.height = this.height * this.dpr;
+    this.clampCam();
   }
 
   private bindEvents(): void {
@@ -122,6 +123,7 @@ export class ViewportRenderer {
     } else if (this.panning) {
       this.cam.x = this.camStart.x + (e.clientX - this.panStart.x) / this.cam.zoom;
       this.cam.y = this.camStart.y + (e.clientY - this.panStart.y) / this.cam.zoom;
+      this.clampCam();
     }
   };
 
@@ -140,7 +142,34 @@ export class ViewportRenderer {
     const worldAfter = screenToWorld(e.offsetX, e.offsetY, this.cam, this.width, this.height);
     this.cam.x += worldAfter.x - world.x;
     this.cam.y += worldAfter.y - world.y;
+    this.clampCam();
   };
+
+  /** Keep the canvas from being panned entirely off screen. The
+   *  constraint is on the view's *world-space centre*, not the raw
+   *  cam.x/y offset, because what the user actually sees depends on
+   *  zoom. We require the view centre to lie within an expanded
+   *  canvas rect: canvas bounds padded by a margin that's the larger
+   *  of "half the visible area" (so at max pan the canvas edge kisses
+   *  the screen edge) and a fixed fraction of the canvas (so a tiny
+   *  zoomed-in view still has generous panning headroom). */
+  private clampCam(): void {
+    const vp = project.value.viewport;
+    const W = this.width, H = this.height, zoom = this.cam.zoom;
+    if (!W || !H || !zoom) return;
+    const visW = W / zoom;
+    const visH = H / zoom;
+    const marginX = Math.max(visW * 0.5, vp.width * 0.25);
+    const marginY = Math.max(visH * 0.5, vp.height * 0.25);
+    // Screen-centre world position = W/2 − cam.x. Invert to get cam.x
+    // range for the allowed centre range [−marginX, vp.width + marginX].
+    const minCamX = W / 2 - vp.width - marginX;
+    const maxCamX = W / 2 + marginX;
+    const minCamY = H / 2 - vp.height - marginY;
+    const maxCamY = H / 2 + marginY;
+    this.cam.x = Math.max(minCamX, Math.min(maxCamX, this.cam.x));
+    this.cam.y = Math.max(minCamY, Math.min(maxCamY, this.cam.y));
+  }
 
   // ─── Rendering ───
 
@@ -167,6 +196,7 @@ export class ViewportRenderer {
         this.cam.x = W / 2 - vp.width / 2;
         this.cam.y = H / 2 - vp.height / 2;
       }
+      this.clampCam();
     }
 
     // Sync zoom to store for UI display
@@ -235,8 +265,26 @@ export class ViewportRenderer {
         if (mb) return { kind: 'bridge', mb };
         if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
           const breakT = Math.max(0, Math.min(1, (d - maxDist) / breakZone));
-          const stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
-          const stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
+          // First pass: let each cone compute its natural length.
+          let stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
+          let stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
+          // Within-pair anti-intersection: if the two cones would overrun
+          // each other along the c1↔c2 axis, cap them proportionally so
+          // their tips meet at (or just short of) the shared midpoint
+          // without the polygons crossing. Leave a small SAFETY gap so
+          // the two fills kiss rather than overlap — overlap creates a
+          // visible sliver/X where their edges cross.
+          const gap = d - c1.r - c2.r;
+          const SAFETY = 1e-3;
+          const totalReach = stub1.coneLen + stub2.coneLen;
+          if (totalReach > gap - SAFETY && totalReach > 0 && gap > 0) {
+            const allowed = Math.max(0, gap - SAFETY);
+            const share = allowed / totalReach;
+            const cap1 = stub1.coneLen * share;
+            const cap2 = stub2.coneLen * share;
+            stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing, cap1);
+            stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing, cap2);
+          }
           return { kind: 'stub', stub1, stub2 };
         }
         return { kind: 'none' };
@@ -257,6 +305,22 @@ export class ViewportRenderer {
       }
       if (sources.length > 1) {
         mergeTangents(circles, sources, conn.mergeScale ?? 1, conn.mergeGap ?? 0, conn.mergeSibClamp ?? 0.5);
+      }
+
+      // ── Phase 2a: handle non-crossing cap ──
+      // On a bridge, the two handle segments leaving the same circle
+      // (h1/h2 on c_a, h3/h4 on c_b) must not cross each other —
+      // otherwise the two bezier sides cross and the fill shows an X
+      // pinch. Same rule holds for a conical stub at its wide end
+      // (p1/h1 and p2/h2 on the circle). Intrinsic to the curve,
+      // independent of merging: run on every connector after merge has
+      // finalised the tangent positions.
+      for (const r of renders) {
+        if (r.kind === 'bridge' && r.mb) capBridgeHandles(r.mb);
+        else if (r.kind === 'stub') {
+          if (r.stub1) capConeHandles(r.stub1);
+          if (r.stub2) capConeHandles(r.stub2);
+        }
       }
 
       // ── Phase 2b: fill enclosed triangular holes ──

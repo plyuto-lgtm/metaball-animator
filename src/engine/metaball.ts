@@ -120,7 +120,13 @@ export function conicalStub(
   circle: Circle, target: Circle,
   breakT: number, thickRatio: number, v: number,
   reach: number, easePow: number,
-  breakEasing?: EasingConfig
+  breakEasing?: EasingConfig,
+  /** Optional hard cap on cone length along the circle→target axis. Caller
+   *  supplies this to prevent two opposing cones of a pair from crossing
+   *  each other (a within-pair cone intersection). Spread/viability/
+   *  handle-length all re-derive from the capped length, so the cone stays
+   *  self-consistent. */
+  maxConeLen?: number
 ): ConicalStubResult {
   const HALF_PI = Math.PI / 2;
   const r = circle.r;
@@ -133,7 +139,10 @@ export function conicalStub(
   const maxExtend = Math.max(0, gapMid - r) * reach;
   // Use breakEasing curve if provided, otherwise fall back to power easeOut
   const easedT = breakEasing ? evaluateEasing(breakEasing, breakT) : easeOutPow(breakT, easePow);
-  const coneLen = maxExtend * (1 - easedT);
+  let coneLen = maxExtend * (1 - easedT);
+  if (typeof maxConeLen === 'number' && maxConeLen >= 0 && coneLen > maxConeLen) {
+    coneLen = maxConeLen;
+  }
   const tipDist = r + coneLen;
 
   const coneViability = maxExtend > 0 ? Math.min(1, coneLen / (r * 0.3)) : 0;
@@ -165,6 +174,55 @@ export function conicalStub(
 /** Maximum connection distance for two circles */
 export function maxConnectionDist(r1: number, r2: number): number {
   return r1 + r2 * 2.5;
+}
+
+// ─── Bridge handle non-crossing cap ───
+//
+// On one bridge, the two near-end handle segments [pA → hA] and [pB → hB]
+// both leave the same circle. If they physically cross each other, the
+// two bezier sides of the bridge cross too — producing the X-pinch
+// artefact where Ca1h and Ca2h end up on swapped sides of the chord.
+// The fix is transverse: detect a ray-ray intersection within both
+// segments, then shorten each handle to just before that intersection.
+
+/** Cap two handle segments that share a circle so they can't cross each
+ *  other. Mutates `hA` and `hB` in place. `safety` ∈ (0,1] pulls the caps
+ *  a bit in from the exact crossing (default 0.85). */
+export function capHandlePairNoCrossing(
+  pA: Point, hA: Point,
+  pB: Point, hB: Point,
+  safety = 0.85,
+): void {
+  const dxA = hA.x - pA.x, dyA = hA.y - pA.y;
+  const dxB = hB.x - pB.x, dyB = hB.y - pB.y;
+  const ex  = pB.x - pA.x, ey  = pB.y - pA.y;
+  const det = dxB * dyA - dxA * dyB;
+  if (Math.abs(det) < 1e-9) return; // parallel — no crossing
+  const tA = (dxB * ey - ex * dyB) / det;
+  const tB = (dxA * ey - ex * dyA) / det;
+  // Only act when both rays cross within their own length (i.e. the
+  // handles, not some phantom extension, would actually overlap).
+  if (tA <= 0 || tA >= 1 || tB <= 0 || tB >= 1) return;
+  const sA = tA * safety;
+  const sB = tB * safety;
+  hA.x = pA.x + dxA * sA;
+  hA.y = pA.y + dyA * sA;
+  hB.x = pB.x + dxB * sB;
+  hB.y = pB.y + dyB * sB;
+}
+
+/** Apply the non-crossing cap to both ends of a bridge: (h1/h2 on circle
+ *  A) and (h3/h4 on circle B). */
+export function capBridgeHandles(mb: MetaballResult, safety = 0.85): void {
+  capHandlePairNoCrossing(mb.p1, mb.h1, mb.p2, mb.h2, safety);
+  capHandlePairNoCrossing(mb.p3, mb.h3, mb.p4, mb.h4, safety);
+}
+
+/** Apply the non-crossing cap to a conical stub's wide-end tangent
+ *  handles. The tip handles both sit on the same point (the tip) so
+ *  they can't cross — only the circle-end pair needs checking. */
+export function capConeHandles(stub: ConicalStubResult, safety = 0.85): void {
+  capHandlePairNoCrossing(stub.p1, stub.h1, stub.p2, stub.h2, safety);
 }
 
 // ─── Tangent merging (bridges + cones) ───

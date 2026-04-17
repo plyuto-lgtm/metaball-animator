@@ -74,7 +74,10 @@ export function createGroup(
   name: string,
   positions: { x: number; y: number; r: number }[],
 ): MetaballGroup {
-  // Create circles first to get IDs, then set targets to all others
+  // Create circles first to get IDs, then wire them as a chain in
+  // insertion order: i ↔ i+1 for every adjacent pair. Endpoints get
+  // one connection; interior circles get two. Users can opt into a
+  // full mesh via the "Select all" control in the relation editor.
   const circles = positions.map((pos, i) => ({
     id: uid(),
     name: `Item ${String.fromCharCode(65 + i)}`,
@@ -83,9 +86,11 @@ export function createGroup(
     locked: false,
     relation: { targets: [] as string[] },
   }));
-  // Wire each circle to all others
-  for (const c of circles) {
-    c.relation.targets = circles.filter(o => o.id !== c.id).map(o => o.id);
+  for (let i = 0; i < circles.length; i++) {
+    const t: string[] = [];
+    if (i > 0) t.push(circles[i - 1].id);
+    if (i < circles.length - 1) t.push(circles[i + 1].id);
+    circles[i].relation.targets = t;
   }
   return {
     id: uid(),
@@ -131,6 +136,9 @@ export function addCircleToGroup(groupId: string): void {
       const lastKf = last.keyframes[0];
       const letter = String.fromCharCode(65 + g.circles.length);
       const newId = uid();
+      // Chain default: new circle connects only to the previously
+      // added (last) circle, extending the chain by one link. Only
+      // that last circle gets the new id added to its targets.
       const newCircle: CircleLayer = {
         id: newId,
         name: `Item ${letter}`,
@@ -143,13 +151,12 @@ export function addCircleToGroup(groupId: string): void {
         }],
         visible: true,
         locked: false,
-        relation: { targets: g.circles.map(c => c.id) },
+        relation: { targets: [last.id] },
       };
-      // Add new circle to existing circles' targets
-      const updatedCircles = g.circles.map(c => ({
-        ...c,
-        relation: { ...c.relation, targets: [...c.relation.targets, newId] },
-      }));
+      const updatedCircles = g.circles.map((c, idx) => {
+        if (idx !== g.circles.length - 1) return c;
+        return { ...c, relation: { ...c.relation, targets: [...c.relation.targets, newId] } };
+      });
       return { ...g, circles: [...updatedCircles, newCircle] };
     }),
   };

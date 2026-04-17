@@ -13,7 +13,7 @@
 
 .toolbar .project-name {
   font-family: 'Instrument Serif', serif;
-  font-size: 16px;
+  font-size: 20px;
   color: var(--blob);
   letter-spacing: -0.3px;
 }
