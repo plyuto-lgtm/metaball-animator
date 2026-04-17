@@ -1,7 +1,8 @@
 import { Camera, createCamera, screenToWorld, applyCamera } from '../engine/camera';
 import {
   metaball, conicalStub, dist, maxConnectionDist,
-  type Circle, type MetaballResult, type ConicalStubResult, type Point,
+  mergeTangents, bridgeSources, stubSource,
+  type Circle, type MetaballResult, type ConicalStubResult, type Point, type MergeSource,
 } from '../engine/metaball';
 import { getCirclePairsFromRelations } from '../model/types';
 import type { GroupState, ConnectionParams } from '../model/types';
@@ -218,29 +219,174 @@ export class ViewportRenderer {
       // Draw all circles as base
       for (const c of circles) this.drawCircle(ctx, c, blobColor);
 
-      // Draw bridges/stubs for each pair
-      for (const [i, j] of pairs) {
+      // ── Phase 1: compute every pair's connector (bridge or stub pair) ──
+      interface PairRender {
+        kind: 'bridge' | 'stub' | 'none';
+        mb?: MetaballResult;
+        stub1?: ConicalStubResult;
+        stub2?: ConicalStubResult;
+      }
+      const renders: PairRender[] = pairs.map(([i, j]) => {
         const c1 = circles[i], c2 = circles[j];
         const d = dist(c1, c2);
         const maxDist = maxConnectionDist(c1.r, c2.r);
         const breakZone = (c1.r + c2.r) * conn.breakZoneFactor;
         const mb = metaball(c1, c2, conn.vFactor, conn.handleSize, conn.lineThickRatio);
-
-        if (mb) {
-          this.drawBridgeOnly(ctx, c1, c2, mb, blobColor);
-          // Redraw circles with slight expansion to cover seams
-          this.drawCircle(ctx, { ...c1, r: c1.r + px }, blobColor);
-          this.drawCircle(ctx, { ...c2, r: c2.r + px }, blobColor);
-          if (debug && rpt === 0) this.drawDebug(ctx, c1, c2, mb);
-        } else if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
+        if (mb) return { kind: 'bridge', mb };
+        if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
           const breakT = Math.max(0, Math.min(1, (d - maxDist) / breakZone));
           const stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
           const stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
-          this.drawConicalStub(ctx, c1, stub1, blobColor);
-          this.drawConicalStub(ctx, c2, stub2, blobColor);
+          return { kind: 'stub', stub1, stub2 };
+        }
+        return { kind: 'none' };
+      });
+
+      // ── Phase 2: gather merge sources from bridges + cones, then merge ──
+      const sources: MergeSource[] = [];
+      for (let pi = 0; pi < renders.length; pi++) {
+        const r = renders[pi];
+        const [i, j] = pairs[pi];
+        if (r.kind === 'bridge' && r.mb) {
+          sources.push(...bridgeSources(pi, i, j, circles, r.mb));
+        } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
+          const ci = circles[i], cj = circles[j];
+          sources.push(stubSource(`s${pi}a`, i, Math.atan2(cj.y - ci.y, cj.x - ci.x), r.stub1));
+          sources.push(stubSource(`s${pi}b`, j, Math.atan2(ci.y - cj.y, ci.x - cj.x), r.stub2));
+        }
+      }
+      if (sources.length > 1) {
+        mergeTangents(circles, sources, conn.mergeScale ?? 1, conn.mergeGap ?? 0, conn.mergeSibClamp ?? 0.5);
+      }
+
+      // ── Phase 2b: fill enclosed triangular holes ──
+      // For every triple (i,j,k) where all three pairs are bridges,
+      // find each circle's inward-facing tangent (closest to the triple's
+      // centroid) and fill that triangle with blobColor — covers the
+      // negative space in the middle of three close circles.
+      const pairIdxByKey = new Map<string, number>();
+      for (let pi = 0; pi < pairs.length; pi++) {
+        const [a, b] = pairs[pi];
+        pairIdxByKey.set(a < b ? `${a}-${b}` : `${b}-${a}`, pi);
+      }
+      const keyOf = (a: number, b: number) => a < b ? `${a}-${b}` : `${b}-${a}`;
+      const TWO_PI = Math.PI * 2;
+      // For a given bridge `pi` and circle `n` on that bridge, return the
+      // tangent + handle on n AND on the other circle, for the bridge side
+      // facing the centroid (cx, cy). This side's bezier is the edge of
+      // the bridge that bounds the hole.
+      const bridgeHoleSide = (pi: number, n: number, cx: number, cy: number)
+        : { pOnN: Point; hOnN: Point; pOnOther: Point; hOnOther: Point } | null => {
+        const r = renders[pi];
+        if (r.kind !== 'bridge' || !r.mb) return null;
+        const mb = r.mb;
+        const [a, b] = pairs[pi];
+        const d2 = (p: Point) => (p.x - cx) ** 2 + (p.y - cy) ** 2;
+        if (a === n) {
+          return d2(mb.p1) < d2(mb.p2)
+            ? { pOnN: mb.p1, hOnN: mb.h1, pOnOther: mb.p3, hOnOther: mb.h3 }
+            : { pOnN: mb.p2, hOnN: mb.h2, pOnOther: mb.p4, hOnOther: mb.h4 };
+        }
+        if (b === n) {
+          return d2(mb.p3) < d2(mb.p4)
+            ? { pOnN: mb.p3, hOnN: mb.h3, pOnOther: mb.p1, hOnOther: mb.h1 }
+            : { pOnN: mb.p4, hOnN: mb.h4, pOnOther: mb.p2, hOnOther: mb.h2 };
+        }
+        return null;
+      };
+      for (let i = 0; i < circles.length; i++) {
+        for (let j = i + 1; j < circles.length; j++) {
+          for (let k = j + 1; k < circles.length; k++) {
+            const pij = pairIdxByKey.get(keyOf(i, j));
+            const pjk = pairIdxByKey.get(keyOf(j, k));
+            const pik = pairIdxByKey.get(keyOf(i, k));
+            if (pij === undefined || pjk === undefined || pik === undefined) continue;
+            if (renders[pij].kind !== 'bridge' || renders[pjk].kind !== 'bridge' || renders[pik].kind !== 'bridge') continue;
+            const cx = (circles[i].x + circles[j].x + circles[k].x) / 3;
+            const cy = (circles[i].y + circles[j].y + circles[k].y) / 3;
+
+            // Threshold gate: only fill when the centroid is close to
+            // (or inside) every circle — otherwise the "hole" is too
+            // large to plausibly cap.
+            const threshold = conn.holeFillThreshold ?? 0.5;
+            let withinThreshold = true;
+            for (const n of [i, j, k]) {
+              const cn = circles[n];
+              const edgeDist = Math.hypot(cx - cn.x, cy - cn.y) - cn.r;
+              if (edgeDist > cn.r * threshold) { withinThreshold = false; break; }
+            }
+            if (!withinThreshold) continue;
+
+            // Walk triangle i → j → k → i. For each circle n collect the
+            // hole-facing bridge side going to the NEXT circle — its
+            // bezier edge + the pair of tangents / handles on both ends.
+            const order = [i, j, k];
+            const bridgeIdxFor = (a: number, b: number) => pairIdxByKey.get(keyOf(a, b))!;
+            const sides: ReturnType<typeof bridgeHoleSide>[] = [];
+            let ok = true;
+            for (let idx = 0; idx < 3; idx++) {
+              const n = order[idx];
+              const next = order[(idx + 1) % 3];
+              const s = bridgeHoleSide(bridgeIdxFor(n, next), n, cx, cy);
+              if (!s) { ok = false; break; }
+              sides.push(s);
+            }
+            if (!ok) continue;
+
+            // Path: start at circle i's hole-tangent from bridge k→i
+            // (== sides[2].pOnOther, the far end of k's outgoing side).
+            // Then for each circle: arc from incoming tangent to outgoing
+            // tangent, then bezier along the outgoing bridge edge.
+            ctx.beginPath();
+            const startP = sides[2]!.pOnOther;
+            ctx.moveTo(startP.x, startP.y);
+            for (let idx = 0; idx < 3; idx++) {
+              const c = circles[order[idx]];
+              const incoming = sides[(idx + 2) % 3]!.pOnOther; // tangent arriving on this circle
+              const outgoing = sides[idx]!.pOnN;               // tangent leaving this circle
+              const aIn  = Math.atan2(incoming.y - c.y, incoming.x - c.x);
+              const aOut = Math.atan2(outgoing.y - c.y, outgoing.x - c.x);
+              const cDir = Math.atan2(cy - c.y, cx - c.x);
+              const sweepInc = (aOut - aIn + TWO_PI) % TWO_PI;
+              const offInc   = (cDir - aIn + TWO_PI) % TWO_PI;
+              const useIncreasing = offInc <= sweepInc;
+              // Arc along the hole-facing side of this circle (may be
+              // near-zero when merge fired — that's fine).
+              ctx.arc(c.x, c.y, c.r, aIn, aOut, !useIncreasing);
+              // Follow the outgoing bridge's hole-side bezier to the
+              // next circle.
+              const side = sides[idx]!;
+              ctx.bezierCurveTo(
+                side.hOnN.x, side.hOnN.y,
+                side.hOnOther.x, side.hOnOther.y,
+                side.pOnOther.x, side.pOnOther.y
+              );
+            }
+            ctx.closePath();
+            ctx.fillStyle = blobColor;
+            ctx.fill();
+          }
+        }
+      }
+
+      // ── Phase 3: draw using the (possibly merged) results ──
+      for (let pi = 0; pi < renders.length; pi++) {
+        const r = renders[pi];
+        const [i, j] = pairs[pi];
+        const c1 = circles[i], c2 = circles[j];
+
+        if (r.kind === 'bridge' && r.mb) {
+          this.drawBridgeOnly(ctx, c1, c2, r.mb, blobColor);
+          // Redraw circles with slight expansion to cover seams
+          this.drawCircle(ctx, { ...c1, r: c1.r + px }, blobColor);
+          this.drawCircle(ctx, { ...c2, r: c2.r + px }, blobColor);
+          if (debug && rpt === 0) this.drawDebug(ctx, c1, c2, r.mb, letterFor(i), letterFor(j));
+        } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
+          this.drawConicalStub(ctx, c1, r.stub1, blobColor);
+          this.drawConicalStub(ctx, c2, r.stub2, blobColor);
           if (debug && rpt === 0) {
-            this.drawConicalDebug(ctx, c1, stub1);
-            this.drawConicalDebug(ctx, c2, stub2);
+            this.drawConicalDebug(ctx, c1, r.stub1, letterFor(i), letterFor(j));
+            this.drawConicalDebug(ctx, c2, r.stub2, letterFor(j), letterFor(i));
           }
         }
       }
@@ -621,8 +767,11 @@ export class ViewportRenderer {
     ctx.fillText(text, x + offsetX * s, y + offsetY * s);
   }
 
-  private drawDebug(ctx: CanvasRenderingContext2D, c1: Circle, c2: Circle, mb: MetaballResult): void {
+  private drawDebug(ctx: CanvasRenderingContext2D, c1: Circle, c2: Circle, mb: MetaballResult, la: string, lb: string): void {
     const { p1, p2, p3, p4, h1, h2, h3, h4 } = mb;
+    // Bridge-local labels: circle A side uses `${la}${lb}…`, circle B side uses `${lb}${la}…`
+    const A = la + lb.toLowerCase();
+    const B = lb + la.toLowerCase();
     const lw = 1 / this.cam.zoom;
     const ps = 4 / this.cam.zoom;
 
@@ -646,8 +795,8 @@ export class ViewportRenderer {
       ctx.setLineDash([3 / this.cam.zoom, 4 / this.cam.zoom]); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // Handle points + labels
-    const handleLabels = ['h1', 'h2', 'h3', 'h4'];
+    // Handle points + labels (handles belong to their adjacent tangent)
+    const handleLabels = [`${A}1h`, `${A}2h`, `${B}1h`, `${B}2h`];
     for (let i = 0; i < 4; i++) {
       const h = [h1, h2, h3, h4][i];
       ctx.beginPath(); ctx.arc(h.x, h.y, ps, 0, Math.PI * 2);
@@ -656,7 +805,7 @@ export class ViewportRenderer {
     }
 
     // Tangent points + labels
-    const tangentLabels = ['p1', 'p2', 'p3', 'p4'];
+    const tangentLabels = [`${A}1`, `${A}2`, `${B}1`, `${B}2`];
     for (let i = 0; i < 4; i++) {
       const p = [p1, p2, p3, p4][i];
       ctx.beginPath(); ctx.arc(p.x, p.y, ps * 1.25, 0, Math.PI * 2);
@@ -665,7 +814,7 @@ export class ViewportRenderer {
     }
 
     // Center dots + labels
-    for (const [c, label] of [[c1, 'c1'], [c2, 'c2']] as [Circle, string][]) {
+    for (const [c, label] of [[c1, la], [c2, lb]] as [Circle, string][]) {
       ctx.beginPath(); ctx.arc(c.x, c.y, 2 / this.cam.zoom, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill();
       this.drawLabel(ctx, label, c.x, c.y, 'rgba(255,255,255,0.5)', 6, 12);
@@ -674,8 +823,9 @@ export class ViewportRenderer {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  private drawConicalDebug(ctx: CanvasRenderingContext2D, circle: Circle, stub: ConicalStubResult): void {
+  private drawConicalDebug(ctx: CanvasRenderingContext2D, circle: Circle, stub: ConicalStubResult, la: string, lb: string): void {
     const { p1, p2, tip, h1, h2, tipHandle1, tipHandle2 } = stub;
+    const S = la + lb.toLowerCase(); // stub prefix: circle letter + toward-target letter
     if (stub.coneLen < 0.5) return;
     const lw = 1 / this.cam.zoom;
     const ps = 3 / this.cam.zoom;
@@ -698,7 +848,7 @@ export class ViewportRenderer {
 
     // Handle points + labels
     const handles = [h1, h2, tipHandle1, tipHandle2];
-    const hLabels = ['h1', 'h2', 'th1', 'th2'];
+    const hLabels = [`${S}1h`, `${S}2h`, `${S}t1h`, `${S}t2h`];
     for (let i = 0; i < handles.length; i++) {
       ctx.beginPath(); ctx.arc(handles[i].x, handles[i].y, ps, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(78,205,196,0.9)'; ctx.fill();
@@ -707,7 +857,7 @@ export class ViewportRenderer {
 
     // Tangent points + labels
     const tangents = [p1, p2];
-    const tLabels = ['p1', 'p2'];
+    const tLabels = [`${S}1`, `${S}2`];
     for (let i = 0; i < tangents.length; i++) {
       ctx.beginPath(); ctx.arc(tangents[i].x, tangents[i].y, ps * 1.3, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,107,53,1)'; ctx.fill();
@@ -717,7 +867,7 @@ export class ViewportRenderer {
     // Tip point + label
     ctx.beginPath(); ctx.arc(tip.x, tip.y, ps * 1.3, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,230,109,1)'; ctx.fill();
-    this.drawLabel(ctx, 'tip', tip.x, tip.y, 'rgba(255,230,109,0.8)');
+    this.drawLabel(ctx, `${S}t`, tip.x, tip.y, 'rgba(255,230,109,0.8)');
 
     // Center dot
     ctx.beginPath(); ctx.arc(circle.x, circle.y, 2 / this.cam.zoom, 0, Math.PI * 2);
@@ -725,6 +875,17 @@ export class ViewportRenderer {
 
     ctx.globalCompositeOperation = 'source-over';
   }
+}
+
+/** Short stable letter for a circle index: A, B, … Z, AA, AB, … */
+function letterFor(i: number): string {
+  let s = '';
+  let n = i;
+  do {
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return s;
 }
 
 function lerpColor(a: string, b: string, t: number): string {

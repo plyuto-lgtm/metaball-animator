@@ -188,7 +188,44 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
 
 // ─── UISlider ───
 
-export function UISlider({ label, value, min, max, step, onChange, fmt }: {
+export function HintIcon({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}
+    >
+      <span
+        style={{
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: 13, height: 13, borderRadius: '50%',
+          border: '1px solid var(--text-dim)', color: 'var(--text-dim)',
+          fontSize: 9, fontWeight: 600, cursor: 'help', userSelect: 'none',
+          lineHeight: 1,
+        }}
+      >?</span>
+      {open && (
+        <span
+          style={{
+            position: 'absolute', top: 'calc(100% + 8px)', right: 0,
+            width: 240, padding: '12px 14px',
+            background: 'rgba(20,20,22,0.98)',
+            color: 'rgba(255,255,255,0.55)',
+            border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6,
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 11, fontWeight: 400, lineHeight: 1.5,
+            textTransform: 'none', letterSpacing: 0,
+            boxShadow: '0 6px 24px rgba(0,0,0,0.5)',
+            pointerEvents: 'none', zIndex: 1000, whiteSpace: 'normal',
+          }}
+        >{text}</span>
+      )}
+    </span>
+  );
+}
+
+export function UISlider({ label, value, min, max, step, onChange, fmt, hint }: {
   label: string;
   value: number;
   min: number;
@@ -196,6 +233,7 @@ export function UISlider({ label, value, min, max, step, onChange, fmt }: {
   step: number;
   onChange: (v: number) => void;
   fmt: (v: number) => string;
+  hint?: string;
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
@@ -223,6 +261,7 @@ export function UISlider({ label, value, min, max, step, onChange, fmt }: {
           if (!isNaN(v)) onChange(Math.max(min, Math.min(max, v)));
         }}
       />
+      {hint && <HintIcon text={hint} />}
     </div>
   );
 }

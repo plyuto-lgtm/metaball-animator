@@ -166,3 +166,224 @@ export function conicalStub(
 export function maxConnectionDist(r1: number, r2: number): number {
   return r1 + r2 * 2.5;
 }
+
+// ─── Tangent merging (bridges + cones) ───
+//
+// When several connectors share a circle (bridges, cones, or a mix), each
+// places its two tangent points independently. If two neighbouring connectors
+// sit angularly close, their facing tangent points crowd into each other —
+// creating a visible V-shaped crease or a narrow pocket. This module detects
+// such adjacencies and merges the facing tangents to a shared point on the
+// circle, re-aligning both handles tangent to the circle and rescaling the
+// bezier "far" handles so the whole curve adapts.
+//
+// It works uniformly on bridges and cones via a generic `MergeSource` that
+// exposes the tangent/handle keys on its underlying result object, plus the
+// "far" point (p3/p4 for bridges, tip for cones) of each bezier.
+
+/** A single connector, as seen from one circle. Exposes mutable references
+ *  into whatever result object holds the tangent/handle fields. */
+export interface MergeSource {
+  /** Unique id — sources with the same id won't merge with each other. */
+  unitId: string;
+  /** Index into the `circles[]` array. */
+  circleIdx: number;
+  /** Direction (radians) from this circle toward the connector's target. */
+  centerAngle: number;
+  /** The result object (mb or stub) whose fields will be mutated. */
+  obj: any;
+  /** Tangent on the CCW side of centerAngle (handle sign −1). */
+  ccw: MergeSlot;
+  /** Tangent on the CW  side of centerAngle (handle sign +1). */
+  cw: MergeSlot;
+}
+
+export interface MergeSlot {
+  nearKey: string;    // e.g. 'p1' on a bridge, 'p1' on a stub
+  nearHKey: string;   // e.g. 'h1'
+  farKey: string;     // far-end point of the same bezier ('p3' / 'tip')
+  farHKey: string;    // far-end handle ('h3' / 'tipHandle1')
+  sign: number;       // −1 (CCW side) or +1 (CW side)
+}
+
+/** Build sources for a full (non-broken) bridge between circles i and j. */
+export function bridgeSources(
+  pairIdx: number,
+  i: number, j: number,
+  circles: Circle[],
+  mb: MetaballResult,
+): [MergeSource, MergeSource] {
+  const ci = circles[i], cj = circles[j];
+  return [
+    {
+      unitId: `b${pairIdx}`,
+      circleIdx: i,
+      centerAngle: Math.atan2(cj.y - ci.y, cj.x - ci.x),
+      obj: mb,
+      ccw: { nearKey: 'p1', nearHKey: 'h1', farKey: 'p3', farHKey: 'h3', sign: -1 },
+      cw:  { nearKey: 'p2', nearHKey: 'h2', farKey: 'p4', farHKey: 'h4', sign: +1 },
+    },
+    {
+      unitId: `b${pairIdx}`,
+      circleIdx: j,
+      centerAngle: Math.atan2(ci.y - cj.y, ci.x - cj.x),
+      obj: mb,
+      ccw: { nearKey: 'p4', nearHKey: 'h4', farKey: 'p2', farHKey: 'h2', sign: -1 },
+      cw:  { nearKey: 'p3', nearHKey: 'h3', farKey: 'p1', farHKey: 'h1', sign: +1 },
+    },
+  ];
+}
+
+/** Build a source for one half of a conical-stub pair: the stub that sits
+ *  on `circleIdx` and points toward the other circle. */
+export function stubSource(
+  unitId: string,
+  circleIdx: number,
+  centerAngle: number,
+  stub: ConicalStubResult,
+): MergeSource {
+  return {
+    unitId,
+    circleIdx,
+    centerAngle,
+    obj: stub,
+    ccw: { nearKey: 'p1', nearHKey: 'h1', farKey: 'tip', farHKey: 'tipHandle1', sign: -1 },
+    cw:  { nearKey: 'p2', nearHKey: 'h2', farKey: 'tip', farHKey: 'tipHandle2', sign: +1 },
+  };
+}
+
+/** Merge adjacent tangents on shared circles across an arbitrary mix of
+ *  bridges and cones. */
+export function mergeTangents(
+  circles: Circle[],
+  sources: MergeSource[],
+  /** Exponent on the chord-ratio scale applied to handles.
+   *  0 = no scaling, 1 = linear (default), >1 = amplified. */
+  scaleExp = 1,
+  /** Extra angular tolerance (radians) on top of the geometric overlap
+   *  test — merge also when the uncovered arc between adjacent facing
+   *  tangents is smaller than this value. */
+  extraGap = 0,
+  /** Max fraction of sibling-tangent distance the near handle is allowed
+   *  to span (prevents the two sides of one bridge from crossing after
+   *  merge). 0.5 is a balanced default. */
+  sibClamp = 0.5,
+): void {
+  const HALF_PI = Math.PI / 2;
+  const TWO_PI = Math.PI * 2;
+  const norm = (a: number) => ((a % TWO_PI) + TWO_PI) % TWO_PI;
+
+  const byCircle = new Map<number, MergeSource[]>();
+  for (const s of sources) {
+    s.centerAngle = norm(s.centerAngle);
+    const list = byCircle.get(s.circleIdx);
+    if (list) list.push(s); else byCircle.set(s.circleIdx, [s]);
+  }
+
+  for (const [ci, items] of byCircle) {
+    if (items.length < 2) continue;
+    const c = circles[ci];
+    items.sort((a, b) => a.centerAngle - b.centerAngle);
+
+    for (let k = 0; k < items.length; k++) {
+      const M = items[k];
+      const N = items[(k + 1) % items.length];
+      if (M.unitId === N.unitId) continue;
+
+      let gap = N.centerAngle - M.centerAngle;
+      if (gap <= 0) gap += TWO_PI;
+
+      // Skip back-side / wrap-around adjacencies — bridges on opposite
+      // halves of the circle aren't really "facing" each other and
+      // shouldn't merge even if `extraGap` is large.
+      if (gap >= Math.PI) continue;
+
+      const mSlot = M.ccw;  // sign −1
+      const nSlot = N.cw;   // sign +1
+
+      // Read current tangent angles from the objects (values may have
+      // been mutated by an earlier merge iteration).
+      const mNearP = M.obj[mSlot.nearKey] as Point;
+      const nNearP = N.obj[nSlot.nearKey] as Point;
+      const mAng = Math.atan2(mNearP.y - c.y, mNearP.x - c.x);
+      const nAng = Math.atan2(nNearP.y - c.y, nNearP.x - c.x);
+
+      let sM = norm(mAng) - M.centerAngle;
+      if (sM < 0) sM += TWO_PI;
+      if (sM > Math.PI) sM -= TWO_PI;
+      let sN = N.centerAngle - norm(nAng);
+      if (sN < 0) sN += TWO_PI;
+      if (sN > Math.PI) sN -= TWO_PI;
+
+      const intrudeM = Math.max(0, sM);
+      const intrudeN = Math.max(0, sN);
+      const tangentGap = gap - intrudeM - intrudeN;
+      if (tangentGap > extraGap) continue;
+
+      // Smooth merge: fade the rescale in over a transition band instead
+      // of snapping on/off at the threshold. This keeps animation
+      // continuous as tangents drift into / out of overlap.
+      const TRANSITION = 0.2; // radians
+      const blend = Math.min(1, (extraGap - tangentGap) / Math.max(TRANSITION, 1e-6));
+      if (blend <= 0) continue;
+
+      // Midpoint angle — the fully-merged target
+      const a1 = norm(mAng), a2 = norm(nAng);
+      let delta = a2 - a1;
+      if (delta < -Math.PI) delta += TWO_PI;
+      if (delta >  Math.PI) delta -= TWO_PI;
+      const mid = norm(a1 + delta / 2);
+
+      // Effective clamp fades from 1 (no clamp) → sibClamp as blend ramps up
+      const effSibClamp = 1 - (1 - sibClamp) * blend;
+
+      const rescale = (source: MergeSource, slot: MergeSlot, oldAng: number) => {
+        const obj = source.obj;
+        const oldNear  = obj[slot.nearKey]   as Point;
+        const oldNearH = obj[slot.nearHKey]  as Point;
+        const farP     = obj[slot.farKey]    as Point;
+        const farH     = obj[slot.farHKey]   as Point;
+
+        // Blend this tangent's angle toward the merged midpoint
+        let dA = mid - oldAng;
+        if (dA < -Math.PI) dA += TWO_PI;
+        if (dA >  Math.PI) dA -= TWO_PI;
+        const newAng = norm(oldAng + dA * blend);
+        const newP = getVector(c, newAng, c.r);
+
+        const oldHLen  = dist(oldNear, oldNearH);
+        const oldChord = dist(oldNear, farP);
+        const newChord = dist(newP, farP);
+        const rawK = oldChord > 1e-6 ? (newChord / oldChord) : 1;
+        const k = Math.pow(rawK, scaleExp);
+
+        // The sibling tangent is the OTHER side (ccw⇔cw) of the same
+        // connector on the same circle. Read its current position
+        // (it may have been mutated earlier).
+        const sibling = slot === source.ccw ? source.cw : source.ccw;
+        const sibP = obj[sibling.nearKey] as Point;
+        // Straight-line distance to the sibling tangent on this circle —
+        // the near handle must stay well inside this to prevent the
+        // connector's own two bezier sides from crossing.
+        const sibDist = dist(newP, sibP);
+
+        const rawNearHLen = oldHLen * k;
+        const nearHLen = Math.min(rawNearHLen, sibDist * effSibClamp);
+
+        obj[slot.nearKey]  = newP;
+        obj[slot.nearHKey] = getVector(newP, newAng + slot.sign * HALF_PI, nearHLen);
+
+        // Scale the far handle by the same ratio that was actually applied
+        // to the near handle (after clamping) — keeps the bezier balanced
+        // without over-flattening the far side.
+        const effectiveK = oldHLen > 1e-6 ? nearHLen / oldHLen : k;
+        const farDir    = Math.atan2(farH.y - farP.y, farH.x - farP.x);
+        const farOldLen = dist(farH, farP);
+        obj[slot.farHKey] = getVector(farP, farDir, farOldLen * effectiveK);
+      };
+
+      rescale(M, mSlot, mAng);
+      rescale(N, nSlot, nAng);
+    }
+  }
+}
