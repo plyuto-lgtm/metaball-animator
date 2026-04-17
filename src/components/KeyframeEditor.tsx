@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, snapToPixel } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
-import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel, getDropdownPosition } from './UI';
-import { Trash, NavArrowDown } from 'iconoir-react';
-import type { EasingConfig, CircleLayer, RelationMode } from '../model/types';
+import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
+import { Trash } from 'iconoir-react';
+import type { EasingConfig, CircleLayer } from '../model/types';
 
 export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
@@ -96,7 +96,7 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
         }}>
           Group
         </span>
-        <UIButton size="sm" variant="danger" icon onClick={() => removeGroup(group.id)} title="Delete group">
+        <UIButton size="sm" variant="ghost" icon onClick={() => removeGroup(group.id)} title="Delete group">
           <Trash width={12} height={12} />
         </UIButton>
       </div>
@@ -246,55 +246,18 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
         <RelationEditor layer={layer} group={group} />
       )}
 
-      {!isOnKeyframe && (
-        <div style={{
-          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
-          fontStyle: 'italic', lineHeight: '1.4',
-          padding: '6px 0',
-          borderTop: '1px solid rgba(255,255,255,0.06)',
-        }}>
-          Editing will create a keyframe at frame {frame}
-        </div>
-      )}
     </div>
   );
 }
 
-// ─── Relation Editor ───
-
-const RELATION_LABELS: Record<RelationMode, string> = {
-  all: 'All to All',
-  single: 'Single (1→1)',
-  multi: 'Multiple (1→N)',
-};
+// ─── Relation Editor (simple toggles) ───
 
 function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof project.value.groups[0] }) {
-  const [modeOpen, setModeOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const rel = layer.relation;
   const otherCircles = group.circles.filter(c => c.id !== layer.id);
 
-  // Close on outside click (deferred to avoid catching the opening click)
-  useEffect(() => {
-    if (!modeOpen) return;
-    let id: number;
-    const close = (e: MouseEvent) => {
-      if (!dropdownRef.current?.contains(e.target as Node)) setModeOpen(false);
-    };
-    id = requestAnimationFrame(() => {
-      document.addEventListener('mousedown', close);
-    });
-    return () => { cancelAnimationFrame(id); document.removeEventListener('mousedown', close); };
-  }, [modeOpen]);
-
-  // Close on panel drag
-  useEffect(() => {
-    const close = () => setModeOpen(false);
-    window.addEventListener('panel-drag-start', close);
-    return () => window.removeEventListener('panel-drag-start', close);
-  }, []);
-
-  const updateRelation = (patch: Partial<typeof rel>) => {
+  const toggleTarget = (targetId: string) => {
+    const adding = !rel.targets.includes(targetId);
     const p = project.value;
     project.value = {
       ...p,
@@ -303,99 +266,62 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
         return {
           ...g,
           circles: g.circles.map(c => {
-            if (c.id !== layer.id) return c;
-            return { ...c, relation: { ...c.relation, ...patch } };
+            if (c.id === layer.id) {
+              // Toggle target on this circle
+              const targets = adding
+                ? [...c.relation.targets, targetId]
+                : c.relation.targets.filter(t => t !== targetId);
+              return { ...c, relation: { ...c.relation, targets } };
+            }
+            if (c.id === targetId) {
+              // Mirror: toggle this circle on the target
+              const targets = adding
+                ? [...c.relation.targets, layer.id]
+                : c.relation.targets.filter(t => t !== layer.id);
+              return { ...c, relation: { ...c.relation, targets } };
+            }
+            return c;
           }),
         };
       }),
     };
   };
 
-  const setMode = (mode: RelationMode) => {
-    const patch: Partial<typeof rel> = { mode };
-    // Reset targets when switching modes
-    if (mode === 'all') patch.targets = [];
-    else if (mode === 'single') patch.targets = otherCircles.length > 0 ? [otherCircles[0].id] : [];
-    else if (mode === 'multi') patch.targets = otherCircles.map(c => c.id);
-    updateRelation(patch);
-    setModeOpen(false);
-  };
-
-  const toggleTarget = (id: string) => {
-    const targets = rel.targets.includes(id)
-      ? rel.targets.filter(t => t !== id)
-      : [...rel.targets, id];
-    updateRelation({ targets });
-  };
-
-  const setTarget = (id: string) => {
-    updateRelation({ targets: [id] });
-  };
-
   return (
-    <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}>
-      <div style={sectionLabel}>Relation</div>
-
-      {/* Mode dropdown */}
-      <div class="dropdown" ref={dropdownRef} style={{ position: 'relative', width: '100%' }}>
-        <button
-          onClick={(e) => { e.stopPropagation(); setModeOpen(!modeOpen); }}
-          style={{
-            width: '100%', height: '24px', display: 'flex', alignItems: 'center',
-            justifyContent: 'space-between', padding: '0 8px',
-            fontSize: 'var(--fs-sm)', color: 'var(--text)',
-            background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)',
-            borderRadius: '3px', cursor: 'pointer',
-          }}
-        >
-          <span>{RELATION_LABELS[rel.mode]}</span>
-          <NavArrowDown width={12} height={12} style={{ opacity: 0.4 }} />
-        </button>
-        {modeOpen && (
-          <div class="dropdown-menu" style={{ left: 0, right: 0, minWidth: 'auto', ...getDropdownPosition(dropdownRef.current, 120) }}>
-            {(['all', 'single', 'multi'] as RelationMode[]).map(mode => (
-              <button
-                key={mode}
-                class={`dropdown-item ${rel.mode === mode ? 'active' : ''}`}
-                onClick={(e) => { e.stopPropagation(); setMode(mode); }}
-              >
-                {RELATION_LABELS[mode]}
-              </button>
-            ))}
-          </div>
-        )}
+    <div
+      style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}
+      onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
+      onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
+    >
+      <div style={sectionLabel}>Connects to</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+        {otherCircles.map(c => {
+          const isConnected = rel.targets.includes(c.id);
+          return (
+            <button
+              key={c.id}
+              onClick={(e) => { e.stopPropagation(); toggleTarget(c.id); }}
+              onMouseEnter={() => { relationHoveredTargetId.value = c.id; }}
+              onMouseLeave={() => { relationHoveredTargetId.value = null; }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '6px',
+                height: '22px', padding: '0 6px',
+                fontSize: 'var(--fs-sm)', color: isConnected ? 'var(--text)' : 'var(--text-dim)',
+                background: isConnected ? 'rgba(255,255,255,0.06)' : 'transparent',
+                border: 'none', borderRadius: '3px', cursor: 'pointer',
+                textAlign: 'left', width: '100%',
+              }}
+            >
+              <span style={{
+                width: '6px', height: '6px', borderRadius: '50%',
+                background: isConnected ? group.color : 'rgba(255,255,255,0.15)',
+                flexShrink: 0,
+              }} />
+              {c.name}
+            </button>
+          );
+        })}
       </div>
-
-      {/* Target selection for single/multi */}
-      {rel.mode !== 'all' && otherCircles.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '6px' }}>
-          {otherCircles.map(c => {
-            const isSelected = rel.targets.includes(c.id);
-            return (
-              <button
-                key={c.id}
-                onClick={(e) => { e.stopPropagation(); rel.mode === 'single' ? setTarget(c.id) : toggleTarget(c.id); }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '6px',
-                  height: '22px', padding: '0 6px',
-                  fontSize: 'var(--fs-sm)', color: isSelected ? 'var(--text)' : 'var(--text-dim)',
-                  background: isSelected ? 'rgba(255,255,255,0.06)' : 'transparent',
-                  border: 'none', borderRadius: '3px', cursor: 'pointer',
-                  textAlign: 'left', width: '100%',
-                }}
-              >
-                <span style={{
-                  width: '6px', height: '6px', borderRadius: '50%',
-                  background: isSelected ? group.color : 'rgba(255,255,255,0.15)',
-                  flexShrink: 0,
-                }} />
-                {c.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
     </div>
   );
 }

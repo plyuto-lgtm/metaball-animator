@@ -21,6 +21,9 @@ export function RightSidebar() {
     const rect = panel.getBoundingClientRect();
     // Only drag from the top 28px of the panel (header area)
     if (e.clientY - rect.top > 28) return;
+    // Don't drag if interacting with a control inside the header
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input, .dropdown, .color-picker-popover, [class*="react-colorful"]')) return;
 
     e.preventDefault();
     window.dispatchEvent(new Event('panel-drag-start'));

@@ -8,7 +8,7 @@ import type { GroupState, ConnectionParams } from '../model/types';
 import {
   frameStates, currentFrame, project, showDebug,
   selectedGroupId, selectedLayerId, setKeyframeAtCurrentFrame,
-  cameraZoom, zoomCommand,
+  cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
 } from '../model/store';
 
 export class ViewportRenderer {
@@ -25,6 +25,7 @@ export class ViewportRenderer {
   private panning = false;
   private panStart = { x: 0, y: 0 };
   private camStart = { x: 0, y: 0 };
+  private animTime = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -182,13 +183,35 @@ export class ViewportRenderer {
     const debug = showDebug.value;
     const groups = project.value.groups;
 
-    for (const gs of states) {
+    const rpt = relationPreviewCircleId.value !== null ? 1 : 0;
+
+    // Sort: during relation preview, draw selected group last (on top)
+    const sortedStates = rpt > 0
+      ? [...states].sort((a, b) => {
+          const aActive = a.groupId === selectedGroupId.value ? 1 : 0;
+          const bActive = b.groupId === selectedGroupId.value ? 1 : 0;
+          return aActive - bActive;
+        })
+      : states;
+
+    for (const gs of sortedStates) {
       if (!gs.visible) continue;
 
       const circles: Circle[] = gs.circles.map(cs => ({ x: cs.x, y: cs.y, r: cs.r }));
       const conn = gs.connection;
       const groupData = groups.find(g => g.id === gs.groupId);
-      const blobColor = groupData?.color ?? '#e8e4de';
+      const originalColor = groupData?.color ?? '#e8e4de';
+
+      // During relation preview: selected group → gray, others → dark muted
+      const isActiveGroup = gs.groupId === selectedGroupId.value;
+      let blobColor = originalColor;
+      if (rpt > 0) {
+        if (isActiveGroup) {
+          blobColor = lerpColor(originalColor, '#888888', rpt);
+        } else {
+          blobColor = lerpColor(originalColor, '#1a1a1e', rpt);
+        }
+      }
       const px = 0.75 / this.cam.zoom;
       const pairs = groupData ? getCirclePairsFromRelations(groupData.circles) : [];
 
@@ -208,14 +231,14 @@ export class ViewportRenderer {
           // Redraw circles with slight expansion to cover seams
           this.drawCircle(ctx, { ...c1, r: c1.r + px }, blobColor);
           this.drawCircle(ctx, { ...c2, r: c2.r + px }, blobColor);
-          if (debug) this.drawDebug(ctx, c1, c2, mb);
+          if (debug && rpt === 0) this.drawDebug(ctx, c1, c2, mb);
         } else if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
           const breakT = Math.max(0, Math.min(1, (d - maxDist) / breakZone));
           const stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
           const stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
           this.drawConicalStub(ctx, c1, stub1, blobColor);
           this.drawConicalStub(ctx, c2, stub2, blobColor);
-          if (debug) {
+          if (debug && rpt === 0) {
             this.drawConicalDebug(ctx, c1, stub1);
             this.drawConicalDebug(ctx, c2, stub2);
           }
@@ -235,6 +258,62 @@ export class ViewportRenderer {
             ctx.strokeStyle = '#ff6b35';
             ctx.lineWidth = 2 / this.cam.zoom;
             ctx.stroke();
+
+            // Relation preview — dashed animated lines + center dots
+            if (relationPreviewCircleId.value === selLay) {
+              this.animTime += 0.4;
+              const layer = group.circles[selIdx];
+              const s = 1 / this.cam.zoom;
+              const dashLen = 2 * s;
+              const gapLen = 3 * s;
+
+              for (let j = 0; j < group.circles.length; j++) {
+                if (j === selIdx) continue;
+                const other = circles[j];
+                const isConnected = layer.relation.targets.includes(group.circles[j].id);
+                const mx = (selCircle.x + other.x) / 2;
+                const my = (selCircle.y + other.y) / 2;
+                const dx = other.x - selCircle.x;
+                const dy = other.y - selCircle.y;
+                const len = Math.sqrt(dx * dx + dy * dy) || 1;
+                const curvature = len * 0.25;
+                const cpx = mx - (dy / len) * curvature;
+                const cpy = my + (dx / len) * curvature;
+
+                // Dashed line with animated offset moving toward target
+                ctx.beginPath();
+                ctx.moveTo(selCircle.x, selCircle.y);
+                ctx.quadraticCurveTo(cpx, cpy, other.x, other.y);
+                ctx.strokeStyle = isConnected ? '#ff6b35' : 'rgba(255,255,255,0.15)';
+                ctx.lineWidth = (isConnected ? 2 : 1) * s;
+                ctx.setLineDash([dashLen, gapLen]);
+                ctx.lineDashOffset = isConnected ? -this.animTime * s : 0;
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.lineDashOffset = 0;
+
+                // Dot at target circle center
+                ctx.beginPath();
+                ctx.arc(other.x, other.y, 4 * s, 0, Math.PI * 2);
+                ctx.fillStyle = isConnected ? '#ff6b35' : 'rgba(255,255,255,0.2)';
+                ctx.fill();
+
+                // Highlight border when hovering this item in the list
+                if (relationHoveredTargetId.value === group.circles[j].id) {
+                  ctx.beginPath();
+                  ctx.arc(other.x, other.y, other.r + 3 * s, 0, Math.PI * 2);
+                  ctx.strokeStyle = '#ff6b35';
+                  ctx.lineWidth = 2 * s;
+                  ctx.stroke();
+                }
+              }
+
+              // Dot at selected circle center
+              ctx.beginPath();
+              ctx.arc(selCircle.x, selCircle.y, 4 * s, 0, Math.PI * 2);
+              ctx.fillStyle = '#ff6b35';
+              ctx.fill();
+            }
           }
         }
       }
@@ -648,3 +727,16 @@ export class ViewportRenderer {
   }
 }
 
+function lerpColor(a: string, b: string, t: number): string {
+  const pa = parseHex(a), pb = parseHex(b);
+  const r = Math.round(pa[0] + (pb[0] - pa[0]) * t);
+  const g = Math.round(pa[1] + (pb[1] - pa[1]) * t);
+  const bl = Math.round(pa[2] + (pb[2] - pa[2]) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
+function parseHex(hex: string): [number, number, number] {
+  hex = hex.replace('#', '');
+  if (hex.length === 3) hex = hex[0]+hex[0]+hex[1]+hex[1]+hex[2]+hex[2];
+  return [parseInt(hex.slice(0,2),16), parseInt(hex.slice(2,4),16), parseInt(hex.slice(4,6),16)];
+}

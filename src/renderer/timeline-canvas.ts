@@ -602,9 +602,9 @@ export class TimelineCanvasRenderer {
             ctx.beginPath();
             ctx.moveTo(x1, midY);
             ctx.lineTo(x2, midY);
-            ctx.strokeStyle = group.color;
-            ctx.globalAlpha = isSegSel ? 0.5 : isLayerSel ? 0.25 : 0.12;
-            ctx.lineWidth = isSegSel ? 2 : 1;
+            ctx.strokeStyle = isSegSel ? '#ff6b35' : isLayerSel ? '#ff6b35' : '#6b6b6b';
+            ctx.globalAlpha = isSegSel ? 0.6 : isLayerSel ? 0.3 : 1;
+            ctx.lineWidth = isSegSel ? 2.5 : 2;
             ctx.stroke();
             ctx.globalAlpha = 1;
           }
@@ -632,11 +632,11 @@ export class TimelineCanvasRenderer {
           // Diamond
           ctx.save();
           ctx.translate(x, cy); ctx.rotate(Math.PI / 4);
-          ctx.fillStyle = (isLayerSel) ? '#ff6b35' : group.color;
-          ctx.globalAlpha = (isLayerSel && isOnPlayhead) ? 1 : isLayerSel ? 0.8 : 0.55;
+          ctx.fillStyle = isLayerSel ? '#ff6b35' : '#6b6b6b';
+          ctx.globalAlpha = (isLayerSel && isOnPlayhead) ? 1 : isLayerSel ? 0.8 : 1;
           ctx.fillRect(-size / 2, -size / 2, size, size);
           // Border
-          ctx.strokeStyle = isLayerSel ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.1)';
+          ctx.strokeStyle = isLayerSel ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.08)';
           ctx.lineWidth = (isOnPlayhead && isLayerSel) ? 1.5 : 0.5;
           ctx.globalAlpha = 1;
           ctx.strokeRect(-size / 2, -size / 2, size, size);

@@ -315,15 +315,7 @@ export function UIColorPicker({ color, onChange }: {
       {open && (
         <div
           class="color-picker-popover"
-          style={(() => {
-            const rect = ref.current?.getBoundingClientRect();
-            if (!rect) return {};
-            const spaceBelow = window.innerHeight - rect.bottom;
-            const popoverH = 180; // approximate popover height
-            return spaceBelow < popoverH
-              ? { bottom: 'calc(100% + 4px)', top: 'auto' }
-              : { top: 'calc(100% + 4px)', bottom: 'auto' };
-          })()}
+          style={getDropdownPosition(ref.current, 190)}
         >
           <HexColorPicker color={color} onChange={(c) => { onChange(c); setHexInput(c.toUpperCase()); }} />
         </div>

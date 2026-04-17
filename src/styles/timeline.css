@@ -29,7 +29,11 @@
   flex-shrink: 0;
 }
 
-/* Playback buttons use UIButton component — no CSS overrides needed */
+.playback-bar .playback-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 
 .playback-bar button.active {
   color: var(--accent);
@@ -39,8 +43,13 @@
 .playback-bar .frame-display {
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  min-width: 80px;
-  text-align: center;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.playback-bar .frame-display.dim {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
 }
 
 .playback-bar .spacer {
@@ -143,6 +152,30 @@
 
 .layer-item.selected {
   color: var(--accent);
+}
+
+.layer-delete-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.layer-delete-btn:hover {
+  color: var(--danger);
+  background: rgba(255,255,255,0.06);
+}
+
+.layer-item:hover .layer-delete-btn {
+  display: flex;
 }
 
 .layer-add-circle {

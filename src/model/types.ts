@@ -20,11 +20,8 @@ export interface Keyframe {
 
 // ─── Layers & Groups ───
 
-export type RelationMode = 'all' | 'single' | 'multi';
-
 export interface CircleRelation {
-  mode: RelationMode;
-  targets: string[]; // circle IDs — used by 'single' (1 id) and 'multi' (many ids), ignored by 'all'
+  targets: string[]; // circle IDs this circle connects to
 }
 
 export interface CircleLayer {
@@ -112,17 +109,9 @@ export function getCirclePairsFromRelations(circles: CircleLayer[]): [number, nu
 
   for (let i = 0; i < circles.length; i++) {
     const rel = circles[i].relation;
-    if (rel.mode === 'all') {
-      // Connect with every other circle
-      for (let j = 0; j < circles.length; j++) {
-        if (j !== i) addPair(i, j);
-      }
-    } else {
-      // 'single' or 'multi' — connect with specified targets
-      for (const targetId of rel.targets) {
-        const j = circles.findIndex(c => c.id === targetId);
-        if (j >= 0 && j !== i) addPair(i, j);
-      }
+    for (const targetId of rel.targets) {
+      const j = circles.findIndex(c => c.id === targetId);
+      if (j >= 0 && j !== i) addPair(i, j);
     }
   }
 
@@ -144,7 +133,7 @@ export const DEFAULT_CONNECTION: ConnectionParams = {
 
 export const DEFAULT_EASING: EasingConfig = { type: 'ease-in-out' };
 
-export const DEFAULT_RELATION: CircleRelation = { mode: 'all', targets: [] };
+export const DEFAULT_RELATION: CircleRelation = { targets: [] };
 
 const GROUP_COLORS = [
   '#e8e4de', '#4ecdc4', '#ff6b35', '#ffe66d',

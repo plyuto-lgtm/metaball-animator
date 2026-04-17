@@ -10,26 +10,17 @@ interface Props {
 }
 
 export function Toolbar({ onExport }: Props) {
+  const sep = <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />;
+
   return (
     <div class="toolbar">
+      {/* ── Project ── */}
       <span class="project-name">{project.value.name}</span>
       <SettingsDropdown />
 
       <div class="spacer" />
 
-      <ZoomDropdown />
-
-      <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
-
-      <UIButton icon onClick={undo} disabled={!canUndo()} title="Undo (Cmd+Z)">
-        <Undo width={16} height={16} />
-      </UIButton>
-      <UIButton icon onClick={redo} disabled={!canRedo()} title="Redo (Cmd+Shift+Z)">
-        <Redo width={16} height={16} />
-      </UIButton>
-
-      <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />
-
+      {/* ── Tools ── */}
       <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel grid">
         <Magnet width={16} height={16} />
       </UIButton>
@@ -37,6 +28,24 @@ export function Toolbar({ onExport }: Props) {
         <Bug width={16} height={16} />
       </UIButton>
 
+      {sep}
+
+      {/* ── View ── */}
+      <ZoomDropdown />
+
+      {sep}
+
+      {/* ── History ── */}
+      <UIButton icon onClick={undo} disabled={!canUndo()} title="Undo (Cmd+Z)">
+        <Undo width={16} height={16} />
+      </UIButton>
+      <UIButton icon onClick={redo} disabled={!canRedo()} title="Redo (Cmd+Shift+Z)">
+        <Redo width={16} height={16} />
+      </UIButton>
+
+      {sep}
+
+      {/* ── Settings & Export ── */}
       <ConnectionDropdown />
       <UIButton variant="primary" onClick={onExport}><Download width={16} height={16} /> Export</UIButton>
     </div>
@@ -74,9 +83,9 @@ function ZoomDropdown() {
 
   return (
     <div class="dropdown" ref={ref}>
-      <button onClick={() => setOpen(!open)} style={{ fontVariantNumeric: 'tabular-nums', minWidth: '52px' }}>
+      <UIButton size="sm" active={open} onClick={() => setOpen(!open)} style={{ fontVariantNumeric: 'tabular-nums', minWidth: '52px' }}>
         {Math.round(zoom * 100)}%
-      </button>
+      </UIButton>
       {open && (
         <div class="dropdown-menu" style={{ top: '100%', marginTop: '4px' }}>
           {ZOOM_PRESETS.map(p => (
@@ -130,13 +139,11 @@ function SettingsDropdown() {
 
   return (
     <div class="dropdown" ref={ref} style={{ marginLeft: '6px' }}>
-      <button
-        onClick={() => setOpen(!open)}
-        style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', padding: '3px 6px' }}
-        title="Canvas settings"
+      <UIButton size="sm" active={open} onClick={() => setOpen(!open)} title="Canvas settings"
+        style={{ fontSize: 'var(--fs-sm)', color: open ? undefined : 'var(--text-dim)' }}
       >
         {vp.width}×{vp.height}
-      </button>
+      </UIButton>
       {open && (
         <div class="dropdown-menu" style={{ left: 0, right: 'auto', minWidth: '180px', top: '100%', marginTop: '4px' }}>
           <div style={{ padding: '6px 12px', display: 'flex', gap: '6px', alignItems: 'center' }}>

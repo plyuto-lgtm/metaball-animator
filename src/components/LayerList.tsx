@@ -1,5 +1,5 @@
-import { project, selectedGroupId, selectedLayerId, addCircleToGroup, addGroup } from '../model/store';
-import { Plus } from 'iconoir-react';
+import { project, selectedGroupId, selectedLayerId, addCircleToGroup, removeCircleFromGroup, addGroup } from '../model/store';
+import { Plus, Trash } from 'iconoir-react';
 import { UIButton } from './UI';
 import type { MetaballGroup } from '../model/types';
 
@@ -45,8 +45,8 @@ function GroupItem({ group }: { group: MetaballGroup }) {
           key={circle.id}
           layerId={circle.id}
           name={circle.name}
-          keyframeCount={circle.keyframes.length}
           groupId={group.id}
+          canDelete={group.circles.length > 2}
         />
       ))}
     </div>
@@ -62,8 +62,8 @@ function ColorDot({ color }: { color: string }) {
   );
 }
 
-function LayerItem({ layerId, name, keyframeCount, groupId }: {
-  layerId: string; name: string; keyframeCount: number; groupId: string;
+function LayerItem({ layerId, name, groupId, canDelete }: {
+  layerId: string; name: string; groupId: string; canDelete: boolean;
 }) {
   const isSelected = selectedLayerId.value === layerId;
 
@@ -78,9 +78,15 @@ function LayerItem({ layerId, name, keyframeCount, groupId }: {
       <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {name}
       </span>
-      <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>
-        {keyframeCount}kf
-      </span>
+      {canDelete && (
+        <button
+          class="layer-delete-btn"
+          onClick={(e) => { e.stopPropagation(); removeCircleFromGroup(groupId, layerId); }}
+          title="Remove circle"
+        >
+          <Trash width={11} height={11} />
+        </button>
+      )}
     </div>
   );
 }

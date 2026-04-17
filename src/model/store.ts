@@ -21,6 +21,10 @@ export const selectedKeyframeIds = signal<Set<string>>(new Set());
 export const selectedSegmentIdx = signal<number | null>(null);
 
 export const showDebug = signal(true);
+// When hovering relation toggles, show preview connections on canvas
+export const relationPreviewCircleId = signal<string | null>(null);
+// When hovering a specific relation toggle item, highlight that circle on canvas
+export const relationHoveredTargetId = signal<string | null>(null);
 export const showEasingCurves = signal(false);
 export const snapToPixel = signal(true);
 
@@ -62,7 +66,7 @@ export function createDefaultProject(): Project {
     fps: 30,
     duration: 90, // 3 seconds at 30fps
     groups: [g],
-    viewport: { width: 1920, height: 1080 },
+    viewport: { width: 800, height: 600 },
   };
 }
 
@@ -70,18 +74,24 @@ export function createGroup(
   name: string,
   positions: { x: number; y: number; r: number }[],
 ): MetaballGroup {
+  // Create circles first to get IDs, then set targets to all others
+  const circles = positions.map((pos, i) => ({
+    id: uid(),
+    name: `Item ${String.fromCharCode(65 + i)}`,
+    keyframes: [{ frame: 0, x: pos.x, y: pos.y, radius: pos.r, easing: { ...DEFAULT_EASING } }],
+    visible: true,
+    locked: false,
+    relation: { targets: [] as string[] },
+  }));
+  // Wire each circle to all others
+  for (const c of circles) {
+    c.relation.targets = circles.filter(o => o.id !== c.id).map(o => o.id);
+  }
   return {
     id: uid(),
     name,
     color: nextGroupColor(),
-    circles: positions.map((pos, i) => ({
-      id: uid(),
-      name: `${name} · ${String.fromCharCode(65 + i)}`,
-      keyframes: [{ frame: 0, x: pos.x, y: pos.y, radius: pos.r, easing: { ...DEFAULT_EASING } }],
-      visible: true,
-      locked: false,
-      relation: { ...DEFAULT_RELATION },
-    })),
+    circles,
     connection: { ...DEFAULT_CONNECTION },
     visible: true,
   };
@@ -120,9 +130,10 @@ export function addCircleToGroup(groupId: string): void {
       const last = g.circles[g.circles.length - 1];
       const lastKf = last.keyframes[0];
       const letter = String.fromCharCode(65 + g.circles.length);
+      const newId = uid();
       const newCircle: CircleLayer = {
-        id: uid(),
-        name: `${g.name} · ${letter}`,
+        id: newId,
+        name: `Item ${letter}`,
         keyframes: [{
           frame: 0,
           x: lastKf.x + 150,
@@ -132,9 +143,14 @@ export function addCircleToGroup(groupId: string): void {
         }],
         visible: true,
         locked: false,
-        relation: { ...DEFAULT_RELATION },
+        relation: { targets: g.circles.map(c => c.id) },
       };
-      return { ...g, circles: [...g.circles, newCircle] };
+      // Add new circle to existing circles' targets
+      const updatedCircles = g.circles.map(c => ({
+        ...c,
+        relation: { ...c.relation, targets: [...c.relation.targets, newId] },
+      }));
+      return { ...g, circles: [...updatedCircles, newCircle] };
     }),
   };
 }
@@ -146,7 +162,12 @@ export function removeCircleFromGroup(groupId: string, circleId: string): void {
     ...p,
     groups: p.groups.map(g => {
       if (g.id !== groupId || g.circles.length <= 2) return g;
-      return { ...g, circles: g.circles.filter(c => c.id !== circleId) };
+      const remaining = g.circles.filter(c => c.id !== circleId);
+      // Remove deleted circle from other circles' targets
+      return { ...g, circles: remaining.map(c => ({
+        ...c,
+        relation: { ...c.relation, targets: c.relation.targets.filter(t => t !== circleId) },
+      })) };
     }),
   };
   if (selectedLayerId.value === circleId) {
