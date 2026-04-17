@@ -44,6 +44,28 @@ export interface ConnectionParams {
   breakEasePow: number; // legacy — kept for backwards compat
   breakEasing: EasingConfig; // easing curve for the break transition
   mode: ConnectionMode;
+  /** Exponent on the chord-ratio scale applied to handles when two
+   *  neighbouring bridges on a shared circle are merged.
+   *    0 → no scaling (handles keep original length)
+   *    1 → linear (scale by chord ratio — default, physically consistent)
+   *   >1 → amplified (shrink/stretch handles faster than chord changes) */
+  mergeScale: number;
+  /** Extra angular tolerance (radians) for triggering a tangent merge.
+   *  0 → merge only when neighbouring tangents geometrically overlap.
+   *  >0 → also merge when the arc between adjacent facing tangents is
+   *       smaller than this value, fixing the "thin bridges leave a
+   *       narrow crease" case. */
+  mergeGap: number;
+  /** Max fraction of sibling-tangent distance the near handle is allowed
+   *  to span after merging (prevents a bridge from self-intersecting).
+   *  0.5 = balanced default. */
+  mergeSibClamp: number;
+  /** Hole-fill threshold: fill the enclosed triangular hole between three
+   *  mutually connected circles only when the centroid lies within this
+   *  fraction of each circle's radius outside its edge. 0 = centroid
+   *  must be on/inside every circle; higher = allows filling bigger
+   *  holes. */
+  holeFillThreshold: number;
 }
 
 export interface MetaballGroup {
@@ -129,6 +151,10 @@ export const DEFAULT_CONNECTION: ConnectionParams = {
   breakEasePow: 5,
   breakEasing: { type: 'custom', bezier: [0.05, 0.5, 0, 1] },
   mode: 'chain',
+  mergeScale: 1,
+  mergeGap: 0.6,
+  mergeSibClamp: 0.5,
+  holeFillThreshold: 0.85,
 };
 
 export const DEFAULT_EASING: EasingConfig = { type: 'ease-in-out' };
