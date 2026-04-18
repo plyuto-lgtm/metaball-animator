@@ -81,7 +81,7 @@
 
 .layer-sidebar-ruler-spacer {
   height: 32px; /* must match RULER_HEIGHT in timeline-canvas.ts */
-  background: rgba(255,255,255,0.02);
+  background: var(--fg-a-02);
   flex-shrink: 0;
 }
 
@@ -101,12 +101,12 @@
   gap: 6px;
   padding: 0 10px;
   height: 30px;
-  background: rgba(255,255,255,0.02);
+  background: var(--fg-a-02);
   cursor: pointer;
 }
 
 .layer-group-header:hover {
-  background: rgba(255,255,255,0.04);
+  background: var(--fg-a-04);
 }
 
 .layer-group-header.selected {
@@ -147,7 +147,7 @@
 
 .layer-item:hover {
   color: var(--text);
-  background: rgba(255,255,255,0.02);
+  background: var(--fg-a-02);
 }
 
 .layer-item.selected {
@@ -171,7 +171,7 @@
 
 .layer-delete-btn:hover {
   color: var(--danger);
-  background: rgba(255,255,255,0.06);
+  background: var(--fg-a-06);
 }
 
 .layer-item:hover .layer-delete-btn {
@@ -193,7 +193,7 @@
 
 .layer-add-circle:hover {
   opacity: 1;
-  background: rgba(255,255,255,0.06);
+  background: var(--fg-a-06);
 }
 
 /* ─── Track Area ─── */

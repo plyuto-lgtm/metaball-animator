@@ -11,6 +11,25 @@ import {
   selectedGroupId, selectedLayerId, setKeyframeAtCurrentFrame,
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
 } from '../model/store';
+import { resolvedTheme } from '../model/theme';
+
+/** Returns canvas-chrome colors derived from the current theme. */
+function themeColors() {
+  const light = resolvedTheme.value === 'light';
+  return {
+    grid: light ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.02)',
+    outside: light ? 'rgba(0,0,0,0.08)' : 'rgba(0,0,0,0.35)',
+    canvasFill: light ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.025)',
+    canvasBorder: light ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.12)',
+    corner: light ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.2)',
+    rulerBg: light ? 'rgba(246,245,242,0.9)' : 'rgba(10,10,11,0.85)',
+    rulerBgCorner: light ? 'rgba(246,245,242,0.95)' : 'rgba(10,10,11,0.9)',
+    rulerBorder: light ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.06)',
+    tickMajor: light ? 'rgba(0,0,0,0.40)' : 'rgba(255,255,255,0.25)',
+    tickMinor: light ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.08)',
+    tickLabel: light ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.35)',
+  };
+}
 
 export class ViewportRenderer {
   canvas: HTMLCanvasElement;
@@ -41,9 +60,17 @@ export class ViewportRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.width = rect.width;
     this.height = rect.height;
-    this.canvas.width = this.width * this.dpr;
-    this.canvas.height = this.height * this.dpr;
+    const pxW = Math.round(this.width * this.dpr);
+    const pxH = Math.round(this.height * this.dpr);
+    // Only touch canvas.width/height when they actually change — any
+    // assignment clears the canvas to transparent, which causes a one-
+    // frame blink while we wait for the next requestAnimationFrame.
+    if (this.canvas.width !== pxW) this.canvas.width = pxW;
+    if (this.canvas.height !== pxH) this.canvas.height = pxH;
     this.clampCam();
+    // Draw immediately so the new dimensions are filled in the same
+    // frame the browser just invalidated — no visible blank gap.
+    this.render();
   }
 
   private bindEvents(): void {
@@ -233,15 +260,20 @@ export class ViewportRenderer {
       const groupData = groups.find(g => g.id === gs.groupId);
       const originalColor = groupData?.color ?? '#e8e4de';
 
-      // During relation preview: selected group → gray, others → dark muted
+      // During relation preview: selected group → muted, others → faded into the page.
+      //
+      // In DARK mode we lerp toward mid-to-near-bg grays (the fill fades down
+      // in lightness). In LIGHT mode we instead lerp toward *lighter* tones
+      // close to the canvas bg (#f6f5f2) so muted shapes fade UP into the
+      // page rather than turning visibly darker than the background — the
+      // orange selection ring keeps the active circle identifiable on its own.
       const isActiveGroup = gs.groupId === selectedGroupId.value;
       let blobColor = originalColor;
       if (rpt > 0) {
-        if (isActiveGroup) {
-          blobColor = lerpColor(originalColor, '#888888', rpt);
-        } else {
-          blobColor = lerpColor(originalColor, '#1a1a1e', rpt);
-        }
+        const light = resolvedTheme.value === 'light';
+        const activeMute   = light ? '#e0ddd5' : '#888888';
+        const inactiveMute = light ? '#eeece6' : '#1a1a1e';
+        blobColor = lerpColor(originalColor, isActiveGroup ? activeMute : inactiveMute, rpt);
       }
       const px = 0.75 / this.cam.zoom;
       const pairs = groupData ? getCirclePairsFromRelations(groupData.circles) : [];
@@ -455,6 +487,47 @@ export class ViewportRenderer {
         }
       }
 
+      // ── Phase 4 (debug): 0.5px silhouette strokes ──
+      // Trace the exact filled paths so the user can see every shape
+      // boundary crisply — useful for spotting sub-pixel gaps, overshoot,
+      // or handle-crossing artefacts that the filled look hides.
+      if (debug && rpt === 0) {
+        const strokeW = 0.5 / this.cam.zoom;
+        ctx.strokeStyle = 'rgba(255, 107, 53, 0.9)';
+        ctx.lineWidth = strokeW;
+        // Every circle (full outline, uses the raw r — not the seam-cover
+        // expansion — so the stroke sits exactly on the geometric edge).
+        for (const c of circles) {
+          if (c.r <= 0) continue;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Every bridge / stub silhouette.
+        for (let pi = 0; pi < renders.length; pi++) {
+          const r = renders[pi];
+          const [i, j] = pairs[pi];
+          const c1 = circles[i], c2 = circles[j];
+          if (r.kind === 'bridge' && r.mb) {
+            const { p1, p2, p3, p4, h1, h2, h3, h4 } = r.mb;
+            // Two bezier sides of the bridge. Circle-side edges are
+            // buried inside the circles and already traced by the
+            // circle strokes above.
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.bezierCurveTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(p2.x, p2.y);
+            ctx.bezierCurveTo(h2.x, h2.y, h4.x, h4.y, p4.x, p4.y);
+            ctx.stroke();
+          } else if (r.kind === 'stub') {
+            if (r.stub1) this.strokeStubSilhouette(ctx, c1, r.stub1);
+            if (r.stub2) this.strokeStubSilhouette(ctx, c2, r.stub2);
+          }
+        }
+      }
+
       // Selection highlight
       if (gs.groupId === selectedGroupId.value) {
         const selLay = selectedLayerId.value;
@@ -490,11 +563,16 @@ export class ViewportRenderer {
                 const cpx = mx - (dy / len) * curvature;
                 const cpy = my + (dx / len) * curvature;
 
-                // Dashed line with animated offset moving toward target
+                // Dashed line with animated offset moving toward target.
+                // The "disconnected" stroke polarity flips with the theme so it
+                // stays visible on both light and dark backgrounds.
+                const disconnectedInk = resolvedTheme.value === 'light'
+                  ? 'rgba(0,0,0,0.25)'
+                  : 'rgba(255,255,255,0.25)';
                 ctx.beginPath();
                 ctx.moveTo(selCircle.x, selCircle.y);
                 ctx.quadraticCurveTo(cpx, cpy, other.x, other.y);
-                ctx.strokeStyle = isConnected ? '#ff6b35' : 'rgba(255,255,255,0.15)';
+                ctx.strokeStyle = isConnected ? '#ff6b35' : disconnectedInk;
                 ctx.lineWidth = (isConnected ? 2 : 1) * s;
                 ctx.setLineDash([dashLen, gapLen]);
                 ctx.lineDashOffset = isConnected ? -this.animTime * s : 0;
@@ -505,7 +583,7 @@ export class ViewportRenderer {
                 // Dot at target circle center
                 ctx.beginPath();
                 ctx.arc(other.x, other.y, 4 * s, 0, Math.PI * 2);
-                ctx.fillStyle = isConnected ? '#ff6b35' : 'rgba(255,255,255,0.2)';
+                ctx.fillStyle = isConnected ? '#ff6b35' : disconnectedInk;
                 ctx.fill();
 
                 // Highlight border when hovering this item in the list
@@ -535,7 +613,7 @@ export class ViewportRenderer {
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D, W: number, H: number): void {
-    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    ctx.strokeStyle = themeColors().grid;
     ctx.lineWidth = 1 / this.cam.zoom;
     const gridSize = 60;
     const visL = (0 - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
@@ -564,8 +642,9 @@ export class ViewportRenderer {
     const visT = (0 - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
     const visB = (H - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
 
-    // Dark overlay outside canvas — draw 4 rects around the canvas area
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    const tc = themeColors();
+    // Overlay outside canvas — draw 4 rects around the canvas area
+    ctx.fillStyle = tc.outside;
     // Top
     if (visT < 0) ctx.fillRect(visL, visT, visR - visL, -visT);
     // Bottom
@@ -576,17 +655,17 @@ export class ViewportRenderer {
     if (visR > vp.width) ctx.fillRect(vp.width, Math.max(0, visT), visR - vp.width, Math.min(vp.height, visB) - Math.max(0, visT));
 
     // Canvas area — slightly lighter
-    ctx.fillStyle = 'rgba(255,255,255,0.025)';
+    ctx.fillStyle = tc.canvasFill;
     ctx.fillRect(0, 0, vp.width, vp.height);
 
     // Border
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = tc.canvasBorder;
     ctx.lineWidth = lw;
     ctx.strokeRect(0, 0, vp.width, vp.height);
 
     // Corner markers
     const markLen = 12 / this.cam.zoom;
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.strokeStyle = tc.corner;
     ctx.lineWidth = lw;
     for (const [cx, cy] of [[0, 0], [vp.width, 0], [0, vp.height], [vp.width, vp.height]]) {
       const sx = cx === 0 ? 1 : -1;
@@ -621,17 +700,18 @@ export class ViewportRenderer {
     const worldT = screenToWorld(0, 0, this.cam, W, H).y;
     const worldB = screenToWorld(0, H, this.cam, W, H).y;
 
+    const tc = themeColors();
     // Ruler backgrounds
-    ctx.fillStyle = 'rgba(10,10,11,0.85)';
+    ctx.fillStyle = tc.rulerBg;
     ctx.fillRect(0, 0, W, RULER_SIZE); // top
     ctx.fillRect(0, RULER_SIZE, RULER_SIZE, H - RULER_SIZE); // left
 
     // Corner square
-    ctx.fillStyle = 'rgba(10,10,11,0.9)';
+    ctx.fillStyle = tc.rulerBgCorner;
     ctx.fillRect(0, 0, RULER_SIZE, RULER_SIZE);
 
     // Ruler borders
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = tc.rulerBorder;
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, RULER_SIZE); ctx.lineTo(W, RULER_SIZE); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(RULER_SIZE, 0); ctx.lineTo(RULER_SIZE, H); ctx.stroke();
@@ -650,11 +730,11 @@ export class ViewportRenderer {
       ctx.beginPath();
       ctx.moveTo(sx, RULER_SIZE - tickLen);
       ctx.lineTo(sx, RULER_SIZE);
-      ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = isMajor ? tc.tickMajor : tc.tickMinor;
       ctx.lineWidth = 1;
       ctx.stroke();
       if (isMajor) {
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillStyle = tc.tickLabel;
         ctx.fillText(String(Math.round(wx)), sx, 3);
       }
     }
@@ -671,14 +751,14 @@ export class ViewportRenderer {
       ctx.beginPath();
       ctx.moveTo(RULER_SIZE - tickLen, sy);
       ctx.lineTo(RULER_SIZE, sy);
-      ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.08)';
+      ctx.strokeStyle = isMajor ? tc.tickMajor : tc.tickMinor;
       ctx.lineWidth = 1;
       ctx.stroke();
       if (isMajor) {
         ctx.save();
         ctx.translate(9, sy);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillStyle = tc.tickLabel;
         ctx.fillText(String(Math.round(wy)), 0, 0);
         ctx.restore();
       }
@@ -819,6 +899,21 @@ export class ViewportRenderer {
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
+  }
+
+  /** Debug: stroke just the two bezier arms of a cone (the arc side is
+   *  already covered by the per-circle stroke pass, so we skip it to
+   *  avoid doubling the line weight there). */
+  private strokeStubSilhouette(
+    ctx: CanvasRenderingContext2D, _circle: Circle, stub: ConicalStubResult
+  ): void {
+    const { p1, p2, tip, h1, h2, tipHandle1, tipHandle2, spread } = stub;
+    if (stub.coneLen < 0.5 || spread < 0.001) return;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.bezierCurveTo(h1.x, h1.y, tipHandle1.x, tipHandle1.y, tip.x, tip.y);
+    ctx.bezierCurveTo(tipHandle2.x, tipHandle2.y, h2.x, h2.y, p2.x, p2.y);
+    ctx.stroke();
   }
 
   /** Draw a small label near a point in world space */

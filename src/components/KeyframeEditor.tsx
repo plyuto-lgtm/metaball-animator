@@ -161,7 +161,7 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
         </div>
         <span style={{
           fontSize: 'var(--fs-xs)', color: 'var(--handle)',
-          background: 'rgba(78,205,196,0.1)',
+          background: 'color-mix(in srgb, var(--handle) 15%, transparent)',
           padding: '1px 5px', borderRadius: '2px',
           textTransform: 'uppercase', letterSpacing: '0.5px',
         }}>
@@ -174,7 +174,7 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
         <span>{duration} frames</span>
       </div>
 
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '10px' }}>
+      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px' }}>
         <div style={sectionLabel}>Easing</div>
         <EasingPicker
           value={kfFrom.easing}
@@ -235,7 +235,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
             <span style={{
               fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
               padding: '1px 5px', borderRadius: '2px',
-              border: '1px dashed rgba(255,255,255,0.1)',
+              border: '1px dashed var(--border-strong)',
               textTransform: 'uppercase', letterSpacing: '0.5px',
             }}>
               F {frame}
@@ -337,11 +337,11 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
 
   return (
     <div
-      style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '8px', marginTop: '4px' }}
+      style={{ borderTop: '1px solid var(--border)', paddingTop: '8px', marginTop: '4px' }}
       onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
       onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
         <div style={sectionLabel}>Connects to</div>
         <div style={{ display: 'flex', gap: '4px' }}>
           <button
@@ -366,31 +366,84 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
         {otherCircles.map(c => {
           const isConnected = rel.targets.includes(c.id);
           return (
-            <button
+            <RelationRow
               key={c.id}
-              onClick={(e) => { e.stopPropagation(); toggleTarget(c.id); }}
-              onMouseEnter={() => { relationHoveredTargetId.value = c.id; }}
-              onMouseLeave={() => { relationHoveredTargetId.value = null; }}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '6px',
-                height: '22px', padding: '0 6px',
-                fontSize: 'var(--fs-sm)', color: isConnected ? 'var(--text)' : 'var(--text-dim)',
-                background: isConnected ? 'rgba(255,255,255,0.06)' : 'transparent',
-                border: 'none', borderRadius: '3px', cursor: 'pointer',
-                textAlign: 'left', width: '100%',
-              }}
-            >
-              <span style={{
-                width: '6px', height: '6px', borderRadius: '50%',
-                background: isConnected ? group.color : 'rgba(255,255,255,0.15)',
-                flexShrink: 0,
-              }} />
-              {c.name}
-            </button>
+              name={c.name}
+              connected={isConnected}
+              groupColor={group.color}
+              onClick={() => toggleTarget(c.id)}
+              onHoverIn={() => { relationHoveredTargetId.value = c.id; }}
+              onHoverOut={() => { relationHoveredTargetId.value = null; }}
+            />
           );
         })}
       </div>
     </div>
+  );
+}
+
+/** A single row in the "Connects to" list. Uses filled/hollow bullet, a
+ *  colored leading edge, and weight change so connectedness reads clearly
+ *  on both dark and light themes (no rgba-over-white invisibility). */
+function RelationRow({ name, connected, groupColor, onClick, onHoverIn, onHoverOut }: {
+  name: string;
+  connected: boolean;
+  groupColor: string;
+  onClick: () => void;
+  onHoverIn: () => void;
+  onHoverOut: () => void;
+}) {
+  const [hover, setHover] = useState(false);
+
+  return (
+    <button
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      onMouseEnter={() => { setHover(true); onHoverIn(); }}
+      onMouseLeave={() => { setHover(false); onHoverOut(); }}
+      style={{
+        display: 'flex', alignItems: 'center', gap: '8px',
+        height: '24px', padding: '0 6px 0 0',
+        fontSize: 'var(--fs-sm)',
+        color: connected ? 'var(--text-bright)' : 'var(--text-dim)',
+        fontWeight: connected ? 500 : 400,
+        background: hover ? 'var(--fg-a-06)' : connected ? 'var(--fg-a-02)' : 'transparent',
+        border: 'none', borderRadius: '3px', cursor: 'pointer',
+        textAlign: 'left', width: '100%',
+        position: 'relative',
+        transition: 'background 0.12s, color 0.12s',
+      }}
+    >
+      {/* Leading edge bar: full group color when connected, faint when not */}
+      <span
+        aria-hidden
+        style={{
+          width: '3px', height: '14px', borderRadius: '2px',
+          background: connected ? groupColor : 'var(--fg-a-15)',
+          flexShrink: 0,
+          marginLeft: '4px',
+        }}
+      />
+      {/* Bullet: filled group color when connected, hollow ring when not */}
+      <span
+        aria-hidden
+        style={{
+          width: '8px', height: '8px', borderRadius: '50%',
+          background: connected ? groupColor : 'transparent',
+          boxShadow: connected ? 'none' : 'inset 0 0 0 1.5px var(--fg-a-25)',
+          flexShrink: 0,
+        }}
+      />
+      <span style={{ flex: 1 }}>{name}</span>
+      {/* Status pill */}
+      <span style={{
+        fontSize: 'var(--fs-xs)',
+        color: connected ? 'var(--accent)' : 'var(--text-dim)',
+        textTransform: 'uppercase', letterSpacing: '0.5px',
+        opacity: connected ? 1 : 0.7,
+      }}>
+        {connected ? 'ON' : 'OFF'}
+      </span>
+    </button>
   );
 }
 
@@ -402,7 +455,7 @@ function miniBtnStyle(disabled: boolean): Record<string, string> {
     fontSize: 'var(--fs-sm)',
     color: disabled ? 'var(--text-dim)' : 'var(--text)',
     background: 'transparent',
-    border: '1px solid rgba(255,255,255,0.1)',
+    border: '1px solid var(--border-strong)',
     borderRadius: '3px',
     cursor: disabled ? 'default' : 'pointer',
     opacity: disabled ? '0.4' : '1',

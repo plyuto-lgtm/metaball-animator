@@ -40,13 +40,13 @@ const btnVariants = {
     color: 'var(--text)',
     border: '1px solid var(--border)',
     background: 'transparent',
-    hoverBg: 'rgba(255,255,255,0.06)',
+    hoverBg: 'var(--fg-a-06)',
   },
   primary: {
     color: 'var(--accent)',
     border: '1px solid var(--accent)',
     background: 'var(--accent-dim)',
-    hoverBg: 'rgba(255,107,53,0.25)',
+    hoverBg: 'var(--accent-hover)',
   },
   danger: {
     color: 'var(--danger)',
@@ -58,7 +58,7 @@ const btnVariants = {
     color: 'var(--text)',
     border: '1px solid transparent',
     background: 'transparent',
-    hoverBg: 'rgba(255,255,255,0.06)',
+    hoverBg: 'var(--fg-a-06)',
   },
 } as const;
 
@@ -81,7 +81,7 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
     color: 'var(--accent)',
     border: '1px solid transparent',
     background: 'var(--accent-dim)',
-    hoverBg: 'rgba(255,107,53,0.25)',
+    hoverBg: 'var(--accent-hover)',
   };
   const v = active ? activeStyle : btnVariants[variant];
 
@@ -335,7 +335,7 @@ export function UIColorPicker({ color, onChange }: {
             letterSpacing: '0.5px',
             textTransform: 'uppercase',
             padding: '0 8px',
-            background: 'rgba(255,255,255,0.04)',
+            background: 'var(--fg-a-04)',
             color: 'var(--text)',
             outline: 'none',
             fontFamily: "'DM Mono', monospace",

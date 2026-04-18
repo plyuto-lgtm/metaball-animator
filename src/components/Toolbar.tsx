@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { project, showDebug, snapToPixel, cameraZoom, zoomCommand } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Download, Settings, Magnet } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, Settings, Magnet, Palette } from 'iconoir-react';
 import { UIButton } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
+import { SettingsModal } from './SettingsModal';
 
 interface Props {
   onExport: () => void;
@@ -11,44 +12,53 @@ interface Props {
 
 export function Toolbar({ onExport }: Props) {
   const sep = <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />;
+  const [appSettingsOpen, setAppSettingsOpen] = useState(false);
 
   return (
-    <div class="toolbar">
-      {/* ── Project ── */}
-      <span class="project-name">{project.value.name}</span>
-      <SettingsDropdown />
+    <>
+      <div class="toolbar">
+        {/* ── Project ── */}
+        <span class="project-name">{project.value.name}</span>
+        <CanvasSizeDropdown />
 
-      <div class="spacer" />
+        <div class="spacer" />
 
-      {/* ── Tools ── */}
-      <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel grid">
-        <Magnet width={16} height={16} />
-      </UIButton>
-      <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Toggle debug">
-        <Bug width={16} height={16} />
-      </UIButton>
+        {/* ── Tools ── */}
+        <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel grid">
+          <Magnet width={16} height={16} />
+        </UIButton>
+        <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Toggle debug">
+          <Bug width={16} height={16} />
+        </UIButton>
 
-      {sep}
+        {sep}
 
-      {/* ── View ── */}
-      <ZoomDropdown />
+        {/* ── View ── */}
+        <ZoomDropdown />
 
-      {sep}
+        {sep}
 
-      {/* ── History ── */}
-      <UIButton icon onClick={undo} disabled={!canUndo()} title="Undo (Cmd+Z)">
-        <Undo width={16} height={16} />
-      </UIButton>
-      <UIButton icon onClick={redo} disabled={!canRedo()} title="Redo (Cmd+Shift+Z)">
-        <Redo width={16} height={16} />
-      </UIButton>
+        {/* ── History ── */}
+        <UIButton icon onClick={undo} disabled={!canUndo()} title="Undo (Cmd+Z)">
+          <Undo width={16} height={16} />
+        </UIButton>
+        <UIButton icon onClick={redo} disabled={!canRedo()} title="Redo (Cmd+Shift+Z)">
+          <Redo width={16} height={16} />
+        </UIButton>
 
-      {sep}
+        {sep}
 
-      {/* ── Settings & Export ── */}
-      <ConnectionDropdown />
-      <UIButton variant="primary" onClick={onExport}><Download width={16} height={16} /> Export</UIButton>
-    </div>
+        {/* ── App settings (appearance, etc.) ── */}
+        <UIButton icon onClick={() => setAppSettingsOpen(true)} title="Settings">
+          <Palette width={16} height={16} />
+        </UIButton>
+
+        {/* ── Connection & Export ── */}
+        <ConnectionDropdown />
+        <UIButton variant="primary" onClick={onExport}><Download width={16} height={16} /> Export</UIButton>
+      </div>
+      {appSettingsOpen && <SettingsModal onClose={() => setAppSettingsOpen(false)} />}
+    </>
   );
 }
 
@@ -103,7 +113,7 @@ function ZoomDropdown() {
   );
 }
 
-// ─── Settings Dropdown (Canvas Size) ───
+// ─── Canvas Size Dropdown ───
 
 const SIZE_PRESETS = [
   { label: '1920 × 1080', w: 1920, h: 1080 },
@@ -112,7 +122,7 @@ const SIZE_PRESETS = [
   { label: '1280 × 720', w: 1280, h: 720 },
 ];
 
-function SettingsDropdown() {
+function CanvasSizeDropdown() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const vp = project.value.viewport;
