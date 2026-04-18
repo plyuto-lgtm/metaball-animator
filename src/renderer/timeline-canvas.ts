@@ -2,7 +2,23 @@ import { project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmen
 import { scrubTo } from '../model/playback';
 import { evaluateEasing } from '../engine/easing';
 import { pushSnapshot } from '../model/history';
+import { resolvedTheme } from '../model/theme';
 import type { CircleLayer } from '../model/types';
+
+/** Foreground-alpha over the current panel background, matching the CSS
+ *  `--fg-a-*` tokens so the canvas chrome stays in sync with the panels. */
+function fg(a: number): string {
+  return resolvedTheme.value === 'light'
+    ? `rgba(0,0,0,${a})`
+    : `rgba(255,255,255,${a})`;
+}
+
+function bg(a: number): string {
+  // "Sink" behind something — ie. darker dimmer in dark, lighter dimmer in light
+  return resolvedTheme.value === 'light'
+    ? `rgba(0,0,0,${a * 0.3})`
+    : `rgba(0,0,0,${a})`;
+}
 
 const RULER_HEIGHT = 32;
 const TRACK_HEIGHT_NORMAL = 28;
@@ -51,8 +67,15 @@ export class TimelineCanvasRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.width = rect.width;
     this.height = rect.height;
-    this.canvas.width = this.width * this.dpr;
-    this.canvas.height = this.height * this.dpr;
+    const pxW = Math.round(this.width * this.dpr);
+    const pxH = Math.round(this.height * this.dpr);
+    // Guard: assignment clears the pixel buffer. Only touch when the
+    // size actually changed, and redraw immediately so there's no
+    // visible blank frame.
+    const changed = this.canvas.width !== pxW || this.canvas.height !== pxH;
+    if (this.canvas.width !== pxW) this.canvas.width = pxW;
+    if (this.canvas.height !== pxH) this.canvas.height = pxH;
+    if (changed) this.render();
   }
 
   destroy(): void {
@@ -390,7 +413,7 @@ export class TimelineCanvasRenderer {
     const selSegment = selectedSegmentIdx.value;
 
     // ─── Ruler ───
-    ctx.fillStyle = 'rgba(255,255,255,0.02)';
+    ctx.fillStyle = fg(0.02);
     ctx.fillRect(0, 0, W, RULER_HEIGHT);
     ctx.font = '9px "DM Mono"';
     ctx.textBaseline = 'bottom';
@@ -407,23 +430,23 @@ export class TimelineCanvasRenderer {
       if (f % majorInterval === 0) {
         // Major tick + number
         ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 10); ctx.lineTo(x, RULER_HEIGHT);
-        ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.strokeStyle = fg(0.15); ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = fg(0.35);
         ctx.fillText(String(f), x, RULER_HEIGHT - 12);
       } else if (f % minorInterval === 0) {
         // Minor tick
         ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 5); ctx.lineTo(x, RULER_HEIGHT);
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.strokeStyle = fg(0.08); ctx.lineWidth = 1; ctx.stroke();
       }
 
       // Per-frame line when zoomed in enough
       if (this.ppf >= 15) {
         ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT - 3); ctx.lineTo(x, RULER_HEIGHT);
-        ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.strokeStyle = fg(0.04); ctx.lineWidth = 1; ctx.stroke();
       }
     }
     ctx.beginPath(); ctx.moveTo(0, RULER_HEIGHT); ctx.lineTo(W, RULER_HEIGHT);
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = fg(0.06); ctx.lineWidth = 1; ctx.stroke();
 
     ctx.textAlign = 'left'; // reset after ruler
 
@@ -446,7 +469,7 @@ export class TimelineCanvasRenderer {
 
       if (alpha > 0) {
         ctx.beginPath(); ctx.moveTo(x, RULER_HEIGHT); ctx.lineTo(x, H);
-        ctx.strokeStyle = `rgba(255,255,255,${alpha})`; ctx.lineWidth = 1; ctx.stroke();
+        ctx.strokeStyle = fg(alpha); ctx.lineWidth = 1; ctx.stroke();
       }
     }
 
@@ -454,13 +477,13 @@ export class TimelineCanvasRenderer {
     const endX = this.frameToX(duration);
     if (endX > 0 && endX < W) {
       // Dim area after timeline end
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillStyle = bg(0.25);
       ctx.fillRect(endX, RULER_HEIGHT, W - endX, H - RULER_HEIGHT);
       // Vertical line at end
       ctx.beginPath();
       ctx.moveTo(endX, RULER_HEIGHT);
       ctx.lineTo(endX, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+      ctx.strokeStyle = fg(0.15);
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -472,7 +495,7 @@ export class TimelineCanvasRenderer {
       const isGroupSel = selGroup === group.id;
 
       // Group header row
-      ctx.fillStyle = isGroupSel ? 'rgba(255,107,53,0.06)' : 'rgba(255,255,255,0.015)';
+      ctx.fillStyle = isGroupSel ? 'rgba(255,107,53,0.06)' : fg(0.02);
       ctx.fillRect(0, trackY, W, GROUP_HEADER_HEIGHT);
       // Color accent bar
       ctx.fillStyle = group.color;
@@ -482,7 +505,7 @@ export class TimelineCanvasRenderer {
       // Bottom border
       ctx.beginPath(); ctx.moveTo(0, trackY + GROUP_HEADER_HEIGHT);
       ctx.lineTo(W, trackY + GROUP_HEADER_HEIGHT);
-      ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = fg(0.06); ctx.lineWidth = 1; ctx.stroke();
 
       trackY += GROUP_HEADER_HEIGHT;
 
@@ -500,7 +523,7 @@ export class TimelineCanvasRenderer {
         // Track bottom divider
         ctx.beginPath(); ctx.moveTo(0, trackY + trackH);
         ctx.lineTo(W, trackY + trackH);
-        ctx.strokeStyle = 'rgba(255,255,255,0.03)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.strokeStyle = fg(0.04); ctx.lineWidth = 1; ctx.stroke();
 
         // ── Segments ──
         for (let i = 0; i < layer.keyframes.length - 1; i++) {
@@ -636,7 +659,7 @@ export class TimelineCanvasRenderer {
           ctx.globalAlpha = (isLayerSel && isOnPlayhead) ? 1 : isLayerSel ? 0.8 : 1;
           ctx.fillRect(-size / 2, -size / 2, size, size);
           // Border
-          ctx.strokeStyle = isLayerSel ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.08)';
+          ctx.strokeStyle = isLayerSel ? fg(0.5) : fg(0.15);
           ctx.lineWidth = (isOnPlayhead && isLayerSel) ? 1.5 : 0.5;
           ctx.globalAlpha = 1;
           ctx.strokeRect(-size / 2, -size / 2, size, size);

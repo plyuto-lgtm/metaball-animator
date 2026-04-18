@@ -1,18 +1,35 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&display=swap');
 
 :root {
+  /* ── Dark theme (default) ── */
   --bg: #0a0a0b;
   --bg-panel: #111113;
+  --bg-panel-glass: rgba(17, 17, 19, 0.75);
   --bg-track: #0d0d0e;
   --border: rgba(255,255,255,0.06);
+  --border-strong: rgba(255,255,255,0.12);
   --blob: #e8e4de;
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.15);
+  --accent-hover: rgba(255,107,53,0.25);
   --handle: #4ecdc4;
   --point: #ffe66d;
   --text: #a09a90;
   --text-dim: #5a5650;
   --text-bright: #d4cfc6;
+
+  /* Foreground-alpha overlay tokens (used for hovers, track fills, faint strokes).
+     They flip polarity in light mode so the same CSS works on both themes. */
+  --fg-a-02: rgba(255,255,255,0.02);
+  --fg-a-04: rgba(255,255,255,0.04);
+  --fg-a-06: rgba(255,255,255,0.06);
+  --fg-a-08: rgba(255,255,255,0.08);
+  --fg-a-15: rgba(255,255,255,0.15);
+  --fg-a-25: rgba(255,255,255,0.25);
+
+  /* Shadows */
+  --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.4);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.5);
 
   --timeline-height: 260px;
   --layer-sidebar-width: 240px;
@@ -34,6 +51,39 @@
   --danger: #e05555;
   --danger-dim: rgba(224,85,85,0.08);
   --danger-border: rgba(224,85,85,0.3);
+}
+
+/* ── Light theme ── */
+[data-theme="light"] {
+  --bg: #f6f5f2;
+  --bg-panel: #ffffff;
+  --bg-panel-glass: rgba(255, 255, 255, 0.82);
+  --bg-track: #ecebe6;
+  --border: rgba(0,0,0,0.08);
+  --border-strong: rgba(0,0,0,0.15);
+  --blob: #141416;
+  --accent: #ff6b35;
+  --accent-dim: rgba(255,107,53,0.16);
+  --accent-hover: rgba(255,107,53,0.28);
+  --handle: #139f97;
+  --point: #c9951a;
+  --text: #4a4640;
+  --text-dim: #9a968e;
+  --text-bright: #141414;
+
+  --fg-a-02: rgba(0,0,0,0.025);
+  --fg-a-04: rgba(0,0,0,0.05);
+  --fg-a-06: rgba(0,0,0,0.07);
+  --fg-a-08: rgba(0,0,0,0.10);
+  --fg-a-15: rgba(0,0,0,0.18);
+  --fg-a-25: rgba(0,0,0,0.30);
+
+  --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.12);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
+
+  --danger: #c53030;
+  --danger-dim: rgba(197,48,48,0.10);
+  --danger-border: rgba(197,48,48,0.35);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -86,7 +136,7 @@ input[type="number"],
 input[type="text"] {
   font-family: 'DM Mono', monospace;
   font-size: var(--fs-md);
-  background: rgba(255,255,255,0.04);
+  background: var(--fg-a-04);
   border: 1px solid var(--border);
   color: var(--text);
   height: 24px;
@@ -111,5 +161,5 @@ input[type="text"]:focus {
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.15); }
+::-webkit-scrollbar-thumb { background: var(--fg-a-08); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--fg-a-15); }
