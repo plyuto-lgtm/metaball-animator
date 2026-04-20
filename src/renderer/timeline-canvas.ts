@@ -48,6 +48,7 @@ export class TimelineCanvasRenderer {
   scrollX = 0;
   ppf = DEFAULT_PPF; // pixels per frame (zoom level)
   private rafId = 0;
+  private didInitialFit = false;
 
   // Interaction modes
   private mode: 'idle' | 'scrub' | 'drag-kf' | 'drag-seg' = 'idle';
@@ -75,7 +76,46 @@ export class TimelineCanvasRenderer {
     const changed = this.canvas.width !== pxW || this.canvas.height !== pxH;
     if (this.canvas.width !== pxW) this.canvas.width = pxW;
     if (this.canvas.height !== pxH) this.canvas.height = pxH;
+
+    // Keep zoom/scroll consistent with the new viewport width: at the
+    // first non-zero measurement, snap ppf to the fit-to-view minimum
+    // so the user sees the whole timeline without a scrollbar. On
+    // subsequent resizes just clamp — don't fight the user's zoom.
+    if (this.width > 0) {
+      const minPpf = this.minPpf();
+      if (!this.didInitialFit) {
+        this.ppf = minPpf;
+        this.scrollX = 0;
+        this.didInitialFit = true;
+      } else if (this.ppf < minPpf) {
+        this.ppf = minPpf;
+      }
+      this.scrollX = this.clampScroll(this.scrollX);
+    }
+
     if (changed) this.render();
+  }
+
+  /** Pixels-per-frame at which the full project duration just fits in
+   *  the current timeline width (minus a small right gap for breathing
+   *  room). Zooming out past this point would create empty scrollable
+   *  space, so we clamp here. */
+  private minPpf(): number {
+    const duration = Math.max(1, project.value.duration);
+    return Math.max(MIN_PPF, (this.width - LEFT_MARGIN - 60) / duration);
+  }
+
+  /** Max valid scrollX. When zoomed in (timeline overflows the
+   *  viewport) we allow a bit of overscroll past the last frame so the
+   *  rightmost keyframes aren't pinned to the edge. At fit-zoom the
+   *  timeline matches the viewport exactly and we disallow any scroll
+   *  — otherwise "max zoom out" would still show a scrollable gap. */
+  private clampScroll(v: number): number {
+    const duration = project.value.duration;
+    const timelineW = duration * this.ppf + LEFT_MARGIN;
+    const overscroll = timelineW > this.width ? this.width * 0.25 : 0;
+    const maxScroll = Math.max(0, timelineW + overscroll - this.width);
+    return Math.max(0, Math.min(maxScroll, v));
   }
 
   destroy(): void {
@@ -206,23 +246,20 @@ export class TimelineCanvasRenderer {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    const duration = project.value.duration;
-    const canvasW = this.canvas.getBoundingClientRect().width;
 
     if (e.ctrlKey || e.metaKey) {
       // Zoom: Cmd/Ctrl + scroll
       const mouseX = e.offsetX;
       const frameAtMouse = this.xToFrame(mouseX);
       const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-      // Min ppf: timeline should fill at most canvasWidth - gap
-      const minPpf = Math.max(MIN_PPF, (canvasW - LEFT_MARGIN - 60) / duration);
-      this.ppf = Math.max(minPpf, Math.min(MAX_PPF, this.ppf * zoomFactor));
-      // Keep the frame under the cursor stable
-      this.scrollX = Math.max(0, frameAtMouse * this.ppf + LEFT_MARGIN - mouseX);
+      this.ppf = Math.max(this.minPpf(), Math.min(MAX_PPF, this.ppf * zoomFactor));
+      // Keep the frame under the cursor stable, then clamp so we never
+      // reveal empty space past frame 0 or frame duration at low zooms.
+      this.scrollX = this.clampScroll(frameAtMouse * this.ppf + LEFT_MARGIN - mouseX);
     } else {
-      // Pan
-      const maxScroll = Math.max(0, duration * this.ppf + LEFT_MARGIN + canvasW * 0.25 - canvasW);
-      this.scrollX = Math.max(0, Math.min(maxScroll, this.scrollX + e.deltaX + e.deltaY));
+      // Pan — clamp to the real timeline bounds (no overscroll sliver
+      // past the last frame).
+      this.scrollX = this.clampScroll(this.scrollX + e.deltaX + e.deltaY);
     }
   };
 

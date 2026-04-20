@@ -57,9 +57,13 @@ function interpolateCircle(keyframes: Keyframe[], frame: number): CircleState {
 // ─── Actions ───
 
 export function createDefaultProject(): Project {
+  // Position the two starter circles so the group's bounding box is
+  // centred on the 800×600 canvas: A's left edge (x−80) and B's right
+  // edge (x+55) are equidistant from x=400. Keeping a 200-unit gap
+  // between centres gives x_A + x_B = 825 → 313 and 513.
   const g = createGroup('Group 1', [
-    { x: 400, y: 300, r: 80 },
-    { x: 600, y: 300, r: 55 },
+    { x: 313, y: 300, r: 80 },
+    { x: 513, y: 300, r: 55 },
   ]);
   return {
     name: 'Metaballer',

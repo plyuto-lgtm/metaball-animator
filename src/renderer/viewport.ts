@@ -50,6 +50,10 @@ export class ViewportRenderer {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    // Queue a fit-to-viewport + centre command BEFORE the first resize so
+    // the very first render picks it up — otherwise the user sees one
+    // frame at the raw camera defaults before the fit lands.
+    zoomCommand.value = { zoom: -1, centerOnCanvas: true };
     this.resize();
     this.bindEvents();
     this.start();
