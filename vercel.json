@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/metaballer/:path*", "destination": "/:path*" },
+    { "source": "/metaballer", "destination": "/" }
+  ]
+}
