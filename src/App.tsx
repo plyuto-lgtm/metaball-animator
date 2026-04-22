@@ -7,7 +7,7 @@ import { ExportModal } from './components/ExportModal';
 import { useEffect } from 'preact/hooks';
 import { togglePlayback, stepForward, stepBackward, goToStart, goToEnd, scrubTo } from './model/playback';
 import { undo, redo } from './model/history';
-import { selectedLayerId, currentFrame, nudgeSelectedCircle } from './model/store';
+import { selectedLayerId, currentFrame, nudgeSelectedCircles, effectiveMultiLayers } from './model/store';
 
 export function App() {
   const [showExport, setShowExport] = useState(false);
@@ -42,7 +42,11 @@ export function App() {
           else if (e.code === 'ArrowDown') dy = step;
           else if (e.code === 'ArrowUp') dy = -step;
 
-          if (selectedLayerId.value && nudgeSelectedCircle(dx, dy)) {
+          // Nudge if any layer target exists — single primary or a multi-set
+          // (the multi-set can span groups, and may have been promoted from
+          // "all keyframes of a layer selected" via effectiveMultiLayers).
+          if ((selectedLayerId.value || effectiveMultiLayers.value.size >= 2)
+              && nudgeSelectedCircles(dx, dy)) {
             e.preventDefault();
             break;
           }

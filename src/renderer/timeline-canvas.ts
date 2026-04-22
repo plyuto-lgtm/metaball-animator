@@ -959,8 +959,12 @@ export class TimelineCanvasRenderer {
         const xL = this.frameToX(minF);
         const xR = this.frameToX(maxF);
         const barW = Math.max(2, xR - xL);
+        const glowDark = resolvedTheme.value === 'dark';
+        ctx.save();
+        if (glowDark) { ctx.shadowColor = '#ff6b35'; ctx.shadowBlur = 6; }
         ctx.fillStyle = '#ff6b35';
         ctx.fillRect(xL, RULER_HEIGHT - 2, barW, 2);
+        ctx.restore();
       }
     }
 
@@ -1145,6 +1149,11 @@ export class TimelineCanvasRenderer {
             // Layer-orange tint is suppressed while a multi-selection is
             // active so only the actual multi-set keeps the accent color.
             const useLayerAccent = isLayerSel && !multiActive;
+            // Dark-mode glow on the actually-selected segment only — keeps
+            // layer-accent lines calm when a layer has many segments.
+            const glowDark = resolvedTheme.value === 'dark' && isSegSel;
+            ctx.save();
+            if (glowDark) { ctx.shadowColor = '#ff6b35'; ctx.shadowBlur = 6; }
             ctx.beginPath();
             ctx.moveTo(x1, midY);
             ctx.lineTo(x2, midY);
@@ -1156,6 +1165,7 @@ export class TimelineCanvasRenderer {
             ctx.lineWidth = isSegSel ? 2.5 : 2;
             ctx.stroke();
             ctx.globalAlpha = 1;
+            ctx.restore();
           }
         }
 
@@ -1186,11 +1196,18 @@ export class TimelineCanvasRenderer {
           // Diamond — dim tone flips per theme to avoid a too-dark mark
           // against the white panel in light mode.
           const dimDiamond = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
+          // Dark-mode glow on highlighted (orange) diamonds — subtle blur
+          // so a cluster doesn't bloom into a blob. Light mode stays clean.
+          const glowDiamond = isKfHighlighted && resolvedTheme.value === 'dark';
           ctx.save();
           ctx.translate(x, cy); ctx.rotate(Math.PI / 4);
+          if (glowDiamond) { ctx.shadowColor = '#ff6b35'; ctx.shadowBlur = 5; }
           ctx.fillStyle = isKfHighlighted ? '#ff6b35' : dimDiamond;
           ctx.globalAlpha = 1;
           ctx.fillRect(-size / 2, -size / 2, size, size);
+          // Drop the shadow before the stroke so the outline stays crisp
+          // and doesn't double-glow on top of the filled diamond.
+          if (glowDiamond) ctx.shadowBlur = 0;
           // Border — in light mode the black outline on the active
           // (orange) diamond reads as noisy clutter, so skip it there;
           // the accent fill already stands out against the panel.
@@ -1211,15 +1228,25 @@ export class TimelineCanvasRenderer {
     // ─── Playhead ───
     const phX = this.frameToX(frame);
     if (phX >= 0 && phX <= W) {
+      // Dark mode: give the accent triangle + ruler tick a soft glow so
+      // the orange reads as a lit element against the dark panel.
+      const glow = resolvedTheme.value === 'dark';
+      ctx.save();
+      if (glow) {
+        ctx.shadowColor = '#ff6b35';
+        ctx.shadowBlur = 8;
+      }
       ctx.beginPath(); ctx.moveTo(phX, 0); ctx.lineTo(phX, RULER_HEIGHT);
       ctx.strokeStyle = '#ff6b35'; ctx.lineWidth = 2; ctx.stroke();
-
-      ctx.beginPath(); ctx.moveTo(phX, RULER_HEIGHT); ctx.lineTo(phX, H);
-      ctx.strokeStyle = accent(0.3); ctx.lineWidth = 1; ctx.stroke();
 
       ctx.beginPath();
       ctx.moveTo(phX - 6, 0); ctx.lineTo(phX + 6, 0); ctx.lineTo(phX, 8);
       ctx.closePath(); ctx.fillStyle = '#ff6b35'; ctx.fill();
+      ctx.restore();
+
+      // Track-area line: no glow (keeps the working area calm).
+      ctx.beginPath(); ctx.moveTo(phX, RULER_HEIGHT); ctx.lineTo(phX, H);
+      ctx.strokeStyle = accent(0.3); ctx.lineWidth = 1; ctx.stroke();
     }
 
     // ─── Box select overlay ───

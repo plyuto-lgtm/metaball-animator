@@ -1,10 +1,13 @@
-import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, selectedSegmentIdx, addKeyframeAtCurrentFrame, flipSelectedSegment } from '../model/store';
+import { useState, useRef, useEffect } from 'preact/hooks';
+import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, selectedSegmentIdx, addKeyframeAtCurrentFrame, flipSelectedSegment, setProjectFps } from '../model/store';
 import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward,
 } from '../model/playback';
 import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp, KeyframePlus, FlipReverse } from 'iconoir-react';
 import { UIButton } from './UI';
+
+const FPS_PRESETS = [24, 30, 60];
 
 export function PlaybackControls() {
   const frame = currentFrame.value;
@@ -72,7 +75,7 @@ export function PlaybackControls() {
 
       {/* ── Project settings ── */}
       <div class="playback-group">
-        <span class="frame-display dim">{fps} fps</span>
+        <FpsDropdown fps={fps} />
         <input
           type="number"
           value={duration}
@@ -86,6 +89,69 @@ export function PlaybackControls() {
           title="Duration (frames)"
         />
       </div>
+    </div>
+  );
+}
+
+/** FPS picker — preset list of common rates + a custom numeric input.
+ *  Switching rates calls `setProjectFps` which preserves animation time
+ *  (scales duration + every keyframe frame index), so 60fps is a true
+ *  "smoother rendering" mode rather than a "crunch time in half" one. */
+function FpsDropdown({ fps }: { fps: number }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const pick = (v: number) => { setProjectFps(v); setOpen(false); };
+
+  return (
+    <div class="dropdown" ref={ref}>
+      <UIButton
+        size="sm"
+        variant="ghost"
+        active={open}
+        onClick={() => setOpen(!open)}
+        title="Frame rate — switching preserves animation time"
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+      >
+        {fps} fps
+      </UIButton>
+      {open && (
+        <div class="dropdown-menu" style={{ bottom: '100%', marginBottom: '4px', minWidth: '120px' }}>
+          {FPS_PRESETS.map(p => (
+            <button
+              key={p}
+              class={`dropdown-item ${fps === p ? 'active' : ''}`}
+              onClick={() => pick(p)}
+            >
+              {p} fps
+            </button>
+          ))}
+          <div class="dropdown-sep" />
+          <div style={{ padding: '6px 12px', display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>Custom</span>
+            <input
+              type="number"
+              value={fps}
+              min={1}
+              max={240}
+              style={{ width: '60px' }}
+              onChange={e => {
+                const v = parseInt((e.target as HTMLInputElement).value, 10);
+                if (!isNaN(v) && v > 0) setProjectFps(v);
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

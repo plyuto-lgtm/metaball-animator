@@ -27,9 +27,81 @@ export const selectedMultiSegments = signal<Set<string>>(new Set());
 export const kfKey = (layerId: string, kfIdx: number): string => `${layerId}:${kfIdx}`;
 export const segKey = (layerId: string, segIdx: number): string => `${layerId}:${segIdx}`;
 
+/** Multi-layer selection — circle IDs picked up via shift+click in the
+ *  layer sidebar or on the canvas. Can span multiple groups. Powers the
+ *  alignment controls: 1 target → align to canvas; 2+ targets → align
+ *  within the selection bounds. */
+export const selectedMultiLayers = signal<Set<string>>(new Set());
+
+/** Effective multi-layer selection = explicit multi-layer set UNION any
+ *  layer whose every keyframe is in the timeline's multi-keyframe set.
+ *  Selecting every keyframe of a layer on the timeline should "elevate"
+ *  that layer to a full selection, so 2+ such layers light up as a
+ *  cross-layer multi-selection (useful for alignment).
+ *
+ *  Consumers (sidebar row styling, viewport rings, alignment buttons,
+ *  right-side panel) all read this computed — the underlying signal
+ *  stays clean and the derivation is purely read-only. */
+export const effectiveMultiLayers = computed<Set<string>>(() => {
+  const direct = selectedMultiLayers.value;
+  const kfs = selectedMultiKeyframes.value;
+  if (kfs.size === 0) return direct;
+
+  // Group selected-kf indices by layerId.
+  const byLayer = new Map<string, Set<number>>();
+  for (const key of kfs) {
+    const [lid, idxStr] = key.split(':');
+    let s = byLayer.get(lid);
+    if (!s) { s = new Set(); byLayer.set(lid, s); }
+    s.add(parseInt(idxStr, 10));
+  }
+
+  const out = new Set(direct);
+  const p = project.value;
+  for (const g of p.groups) {
+    for (const l of g.circles) {
+      const s = byLayer.get(l.id);
+      if (!s) continue;
+      // "Fully selected" = every keyframe of the layer is in the set.
+      if (l.keyframes.length > 0 && s.size === l.keyframes.length) {
+        out.add(l.id);
+      }
+    }
+  }
+  return out;
+});
+
 export function clearMultiSelection(): void {
   if (selectedMultiKeyframes.value.size) selectedMultiKeyframes.value = new Set();
   if (selectedMultiSegments.value.size) selectedMultiSegments.value = new Set();
+  if (selectedMultiLayers.value.size) selectedMultiLayers.value = new Set();
+}
+
+/** Toggle a layer in the multi-layer set. Also updates the single-layer
+ *  selection to this layer so the editor panel follows the latest click.
+ *
+ *  Seeding: on the very first shift+click (multi-set empty), the
+ *  currently-selected primary is added alongside the clicked layer so the
+ *  user gets a proper 2-item selection — otherwise the first shift+click
+ *  would silently "replace" the primary with the new layer, which reads
+ *  as "nothing happened, I need to click twice". */
+export function toggleMultiLayer(groupId: string, layerId: string): void {
+  const multi = new Set(selectedMultiLayers.value);
+  const primary = selectedLayerId.value;
+
+  if (multi.size === 0 && primary && primary !== layerId) {
+    multi.add(primary);
+  }
+
+  if (multi.has(layerId)) {
+    multi.delete(layerId);
+  } else {
+    multi.add(layerId);
+  }
+
+  selectedMultiLayers.value = multi;
+  selectedGroupId.value = groupId;
+  selectedLayerId.value = layerId;
 }
 
 export const showDebug = signal(true);
@@ -39,6 +111,10 @@ export const relationPreviewCircleId = signal<string | null>(null);
 export const relationHoveredTargetId = signal<string | null>(null);
 export const showEasingCurves = signal(false);
 export const snapToPixel = signal(true);
+/** When on, the viewport clips metaball rendering to the project canvas
+ *  rect — a "preview-export" mode so anything outside the canvas is
+ *  hidden on-screen the same way it would be in the final output. */
+export const clipToCanvas = signal(false);
 
 // Camera zoom — synced from ViewportRenderer for UI display
 export const cameraZoom = signal(1);
@@ -116,6 +192,55 @@ export function createGroup(
     connection: { ...DEFAULT_CONNECTION },
     visible: true,
   };
+}
+
+/** Switch the project to a new frame rate.
+ *
+ *  Animation time (seconds) is preserved — duration and every keyframe's
+ *  frame index are rescaled by `newFps / oldFps`. So a 3-second animation
+ *  at 30fps (90 frames) becomes the same 3 seconds at 60fps (180 frames),
+ *  with keyframes landing at the same real-world moments.
+ *
+ *  Keyframe indices are rounded to the nearest integer on the new
+ *  timeline, then de-duplicated (keeping the first) so two keyframes that
+ *  collide after rounding don't break interpolation. The current playhead
+ *  is rescaled the same way.
+ */
+export function setProjectFps(newFps: number): void {
+  const p = project.value;
+  const oldFps = p.fps;
+  if (!newFps || newFps === oldFps || newFps <= 0) return;
+  pushSnapshot();
+
+  const ratio = newFps / oldFps;
+  const scale = (f: number) => Math.round(f * ratio);
+
+  project.value = {
+    ...p,
+    fps: newFps,
+    duration: Math.max(1, scale(p.duration)),
+    groups: p.groups.map(g => ({
+      ...g,
+      circles: g.circles.map(l => {
+        // Rescale + dedupe by frame. Sort first so "keep first" keeps the
+        // earliest keyframe on each collided index, which matches the
+        // original ordering after rescale.
+        const rescaled = l.keyframes
+          .map(k => ({ ...k, frame: scale(k.frame) }))
+          .sort((a, b) => a.frame - b.frame);
+        const seen = new Set<number>();
+        const kept = [];
+        for (const k of rescaled) {
+          if (seen.has(k.frame)) continue;
+          seen.add(k.frame);
+          kept.push(k);
+        }
+        return { ...l, keyframes: kept };
+      }),
+    })),
+  };
+
+  currentFrame.value = Math.max(0, Math.min(project.value.duration - 1, scale(currentFrame.value)));
 }
 
 export function addGroup(): void {
@@ -200,6 +325,51 @@ export function removeCircleFromGroup(groupId: string, circleId: string): void {
 
 // Throttle snapshot pushing for drag operations
 let lastSnapshotTime = 0;
+
+/** Batched: write {x, y} for multiple layers at the current frame in a
+ *  single project update. Same semantics as setKeyframeAtCurrentFrame
+ *  (create-or-update the frame's keyframe, respect snapToPixel, share the
+ *  500ms snapshot throttle) but avoids N project state mutations during a
+ *  multi-drag. */
+export function setKeyframesAtCurrentFrameBatch(
+  updates: Map<string, { x: number; y: number }>,
+): void {
+  if (updates.size === 0) return;
+
+  const now = Date.now();
+  if (now - lastSnapshotTime > 500) {
+    pushSnapshot();
+    lastSnapshotTime = now;
+  }
+
+  const snapped = snapToPixel.value;
+  const p = project.value;
+  const frame = currentFrame.value;
+
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => ({
+      ...g,
+      circles: g.circles.map(l => {
+        const u = updates.get(l.id);
+        if (!u) return l;
+        const nx = snapped ? Math.round(u.x) : u.x;
+        const ny = snapped ? Math.round(u.y) : u.y;
+        const kfs = [...l.keyframes];
+        const i = kfs.findIndex(k => k.frame === frame);
+        if (i >= 0) {
+          kfs[i] = { ...kfs[i], x: nx, y: ny };
+        } else {
+          const cur = interpolateKeyframes(l.keyframes, frame);
+          kfs.push({ frame, x: nx, y: ny, radius: cur.r, easing: { ...DEFAULT_EASING } });
+          kfs.sort((a, b) => a.frame - b.frame);
+        }
+        return { ...l, keyframes: kfs };
+      }),
+    })),
+  };
+}
+
 export function setKeyframeAtCurrentFrame(
   layerId: string, props: Partial<{ x: number; y: number; radius: number }>
 ): void {
@@ -347,6 +517,183 @@ export function flipSelectedSegment(): boolean {
     }),
   };
   return true;
+}
+
+// ─── Alignment ───
+
+export type AlignMode =
+  | 'left' | 'right' | 'center-h'
+  | 'top'  | 'bottom' | 'center-v'
+  | 'distribute-h' | 'distribute-v';
+
+/** Align / distribute a set of circles at the current frame.
+ *
+ *  Rule: if the target set has exactly 1 circle, alignment is performed
+ *  against the project canvas. With 2+ circles, alignment is performed
+ *  against the union bounding box of the circles' disks (x ± r, y ± r).
+ *  Distribute needs 3+ circles and keeps the outermost circles fixed,
+ *  spreading the rest so edge-to-edge gaps are equal.
+ *
+ *  Writes a keyframe at the current frame for each moved layer — same
+ *  semantics as dragging a circle with the mouse. All writes are batched
+ *  into one project update with a single history snapshot.
+ */
+export function alignCircles(layerIds: string[], mode: AlignMode): void {
+  const p = project.value;
+  const frame = currentFrame.value;
+  if (layerIds.length === 0) return;
+
+  // Resolve current interpolated state for each target layer, preserving
+  // the order implied by layerIds.
+  const idSet = new Set(layerIds);
+  const targets: { layerId: string; x: number; y: number; r: number }[] = [];
+  for (const g of p.groups) {
+    for (const l of g.circles) {
+      if (!idSet.has(l.id)) continue;
+      const s = interpolateKeyframes(l.keyframes, frame);
+      targets.push({ layerId: l.id, x: s.x, y: s.y, r: s.r });
+    }
+  }
+  if (targets.length === 0) return;
+
+  const newPos = new Map<string, { x: number; y: number }>();
+
+  if (targets.length === 1) {
+    // 1 circle → align to canvas rect (inset by circle's radius so the
+    // circle's edge rests on the canvas edge, not its center).
+    const t = targets[0];
+    const vp = p.viewport;
+    let nx = t.x, ny = t.y;
+    switch (mode) {
+      case 'left':     nx = t.r; break;
+      case 'right':    nx = vp.width - t.r; break;
+      case 'center-h': nx = vp.width / 2; break;
+      case 'top':      ny = t.r; break;
+      case 'bottom':   ny = vp.height - t.r; break;
+      case 'center-v': ny = vp.height / 2; break;
+      default: return; // distribute needs 3+
+    }
+    newPos.set(t.layerId, { x: nx, y: ny });
+  } else {
+    // 2+ circles → align within the union bounding box of all targets.
+    const minX = Math.min(...targets.map(t => t.x - t.r));
+    const maxX = Math.max(...targets.map(t => t.x + t.r));
+    const minY = Math.min(...targets.map(t => t.y - t.r));
+    const maxY = Math.max(...targets.map(t => t.y + t.r));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+
+    switch (mode) {
+      case 'left':
+        for (const t of targets) newPos.set(t.layerId, { x: minX + t.r, y: t.y });
+        break;
+      case 'right':
+        for (const t of targets) newPos.set(t.layerId, { x: maxX - t.r, y: t.y });
+        break;
+      case 'center-h':
+        for (const t of targets) newPos.set(t.layerId, { x: cx, y: t.y });
+        break;
+      case 'top':
+        for (const t of targets) newPos.set(t.layerId, { x: t.x, y: minY + t.r });
+        break;
+      case 'bottom':
+        for (const t of targets) newPos.set(t.layerId, { x: t.x, y: maxY - t.r });
+        break;
+      case 'center-v':
+        for (const t of targets) newPos.set(t.layerId, { x: t.x, y: cy });
+        break;
+      case 'distribute-h': {
+        if (targets.length < 3) return;
+        const sorted = [...targets].sort((a, b) => a.x - b.x);
+        const leftmost = sorted[0], rightmost = sorted[sorted.length - 1];
+        // Total inner span between the two outermost edges, minus the
+        // diameters of the N-2 circles that need to fit inside. Divide
+        // the remainder by (N-1) gaps — one gap per adjacent pair.
+        const innerSpan = (rightmost.x - rightmost.r) - (leftmost.x + leftmost.r);
+        const diamSum = sorted.slice(1, -1).reduce((s, t) => s + 2 * t.r, 0);
+        const gap = (innerSpan - diamSum) / (sorted.length - 1);
+        let cursor = leftmost.x + leftmost.r + gap;
+        for (let i = 1; i < sorted.length - 1; i++) {
+          const t = sorted[i];
+          const nx = cursor + t.r;
+          newPos.set(t.layerId, { x: nx, y: t.y });
+          cursor = nx + t.r + gap;
+        }
+        break;
+      }
+      case 'distribute-v': {
+        if (targets.length < 3) return;
+        const sorted = [...targets].sort((a, b) => a.y - b.y);
+        const topmost = sorted[0], botmost = sorted[sorted.length - 1];
+        const innerSpan = (botmost.y - botmost.r) - (topmost.y + topmost.r);
+        const diamSum = sorted.slice(1, -1).reduce((s, t) => s + 2 * t.r, 0);
+        const gap = (innerSpan - diamSum) / (sorted.length - 1);
+        let cursor = topmost.y + topmost.r + gap;
+        for (let i = 1; i < sorted.length - 1; i++) {
+          const t = sorted[i];
+          const ny = cursor + t.r;
+          newPos.set(t.layerId, { x: t.x, y: ny });
+          cursor = ny + t.r + gap;
+        }
+        break;
+      }
+    }
+  }
+
+  if (newPos.size === 0) return;
+
+  pushSnapshot();
+
+  const snapped = snapToPixel.value;
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => ({
+      ...g,
+      circles: g.circles.map(l => {
+        const np = newPos.get(l.id);
+        if (!np) return l;
+        const nx = snapped ? Math.round(np.x) : np.x;
+        const ny = snapped ? Math.round(np.y) : np.y;
+        const kfs = [...l.keyframes];
+        const existingIdx = kfs.findIndex(k => k.frame === frame);
+        if (existingIdx >= 0) {
+          kfs[existingIdx] = { ...kfs[existingIdx], x: nx, y: ny };
+        } else {
+          const current = interpolateKeyframes(l.keyframes, frame);
+          kfs.push({
+            frame,
+            x: nx,
+            y: ny,
+            radius: current.r,
+            easing: { ...DEFAULT_EASING },
+          });
+          kfs.sort((a, b) => a.frame - b.frame);
+        }
+        return { ...l, keyframes: kfs };
+      }),
+    })),
+  };
+}
+
+/** Multi-nudge: when effectiveMultiLayers has 2+ entries, shift every one
+ *  of them together. Falls back to the single-circle nudge otherwise. */
+export function nudgeSelectedCircles(dx: number, dy: number): boolean {
+  const multi = effectiveMultiLayers.value;
+  if (multi.size >= 2) {
+    const updates = new Map<string, { x: number; y: number }>();
+    const frame = currentFrame.value;
+    for (const g of project.value.groups) {
+      for (const l of g.circles) {
+        if (!multi.has(l.id)) continue;
+        const cur = interpolateKeyframes(l.keyframes, frame);
+        updates.set(l.id, { x: cur.x + dx, y: cur.y + dy });
+      }
+    }
+    if (updates.size === 0) return false;
+    setKeyframesAtCurrentFrameBatch(updates);
+    return true;
+  }
+  return nudgeSelectedCircle(dx, dy);
 }
 
 /** Shift the selected circle's position by (dx, dy) world units. Uses the

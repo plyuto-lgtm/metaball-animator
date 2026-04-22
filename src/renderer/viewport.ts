@@ -9,8 +9,10 @@ import type { GroupState, ConnectionParams } from '../model/types';
 import {
   frameStates, currentFrame, project, showDebug,
   selectedGroupId, selectedLayerId, selectedSegmentIdx, setKeyframeAtCurrentFrame,
+  setKeyframesAtCurrentFrameBatch,
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
-  clearMultiSelection,
+  clearMultiSelection, clipToCanvas,
+  selectedMultiLayers, toggleMultiLayer, effectiveMultiLayers,
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
@@ -48,7 +50,27 @@ export class ViewportRenderer {
   private rafId = 0;
 
   // Interaction state
-  private dragging: { groupId: string; circleIdx: number; offsetX: number; offsetY: number } | null = null;
+  //
+  // Single-target drag uses `circleIdx + offsetX/offsetY` on the primary
+  // group; multi-target drag stores an anchor (the world point grabbed) and
+  // every target's origin so we can translate them rigidly by (world − anchor).
+  // The multi path also handles shift axis-lock and batches writes via
+  // setKeyframesAtCurrentFrameBatch to avoid N project mutations per frame.
+  private dragging:
+    | {
+        mode: 'single';
+        groupId: string;
+        circleIdx: number;
+        offsetX: number;
+        offsetY: number;
+      }
+    | {
+        mode: 'multi';
+        anchorX: number;
+        anchorY: number;
+        targets: Array<{ layerId: string; origX: number; origY: number }>;
+      }
+    | null = null;
   private panning = false;
   private panStart = { x: 0, y: 0 };
   private camStart = { x: 0, y: 0 };
@@ -122,17 +144,64 @@ export class ViewportRenderer {
         const cs = gs.circles[ci];
         const circle = { x: cs.x, y: cs.y, r: cs.r };
         if (Math.hypot(world.x - circle.x, world.y - circle.y) < circle.r + 10 / this.cam.zoom) {
+          const grp = project.value.groups.find(g => g.id === gs.groupId);
+          const layerId = grp?.circles[ci].id;
+
+          // Shift+click → toggle this layer in the multi-set and DON'T
+          // start a drag. This mirrors the layer-sidebar shift-click and
+          // is how users extend a selection across multiple groups.
+          if (e.shiftKey && layerId) {
+            toggleMultiLayer(gs.groupId, layerId);
+            return;
+          }
+
+          // If the clicked circle is part of an active multi-selection
+          // (explicit OR promoted from full-keyframe coverage), drag the
+          // entire set rigidly. Capture every target's current origin so
+          // the translation is `world - anchor`, even across groups.
+          const effMulti = effectiveMultiLayers.value;
+          if (layerId && effMulti.has(layerId) && effMulti.size >= 2) {
+            const targets: Array<{ layerId: string; origX: number; origY: number }> = [];
+            for (const gsi of states) {
+              if (!gsi.visible) continue;
+              const gdi = project.value.groups.find(g => g.id === gsi.groupId);
+              if (!gdi) continue;
+              for (let k = 0; k < gdi.circles.length; k++) {
+                const lid = gdi.circles[k].id;
+                if (!effMulti.has(lid)) continue;
+                if (k >= gsi.circles.length) continue;
+                const cs2 = gsi.circles[k];
+                targets.push({ layerId: lid, origX: cs2.x, origY: cs2.y });
+              }
+            }
+            this.dragging = {
+              mode: 'multi',
+              anchorX: world.x,
+              anchorY: world.y,
+              targets,
+            };
+            // Keep primary in sync with the last-clicked circle — the
+            // editor panel should follow what the user just grabbed.
+            selectedGroupId.value = gs.groupId;
+            selectedLayerId.value = layerId;
+            this.canvas.setPointerCapture(e.pointerId);
+            return;
+          }
+
+          // Plain click → replace any existing multi-selection with this
+          // single circle, then start dragging it.
+          if (selectedMultiLayers.value.size) {
+            selectedMultiLayers.value = new Set();
+          }
           this.dragging = {
+            mode: 'single',
             groupId: gs.groupId,
             circleIdx: ci,
             offsetX: world.x - circle.x,
             offsetY: world.y - circle.y,
           };
           selectedGroupId.value = gs.groupId;
-          const grp = project.value.groups.find(g => g.id === gs.groupId);
-          if (grp) {
-            selectedLayerId.value = grp.circles[ci].id;
-          }
+          if (layerId) selectedLayerId.value = layerId;
           this.canvas.setPointerCapture(e.pointerId);
           return;
         }
@@ -157,15 +226,55 @@ export class ViewportRenderer {
   private onPointerMove = (e: PointerEvent): void => {
     if (this.dragging) {
       const world = screenToWorld(e.offsetX, e.offsetY, this.cam, this.width, this.height);
-      const { groupId, circleIdx, offsetX, offsetY } = this.dragging;
-      const group = project.value.groups.find(g => g.id === groupId);
-      if (!group) return;
 
-      const layer = group.circles[circleIdx];
-      setKeyframeAtCurrentFrame(layer.id, {
-        x: world.x - offsetX,
-        y: world.y - offsetY,
-      });
+      if (this.dragging.mode === 'single') {
+        const { groupId, circleIdx, offsetX, offsetY } = this.dragging;
+        const group = project.value.groups.find(g => g.id === groupId);
+        if (!group) return;
+        const layer = group.circles[circleIdx];
+
+        // Shift axis-lock on single drag too: compute proposed delta from
+        // the circle's origin (world minus grab offset minus start pos).
+        // We reconstruct start pos via interpolated state, but since this
+        // is a continuous drag we can just lock by dominant axis of the
+        // delta from the original grab. Simplest: lock against the initial
+        // pointer-down world position, which is (start + offset).
+        let nx = world.x - offsetX;
+        let ny = world.y - offsetY;
+        if (e.shiftKey) {
+          // Reference: the circle's current displayed centre at pointerdown
+          // was (world_down - offset); since offset is pointer-at-grab minus
+          // circle, the circle's anchor origin = world_down - offset, which
+          // we don't store for single mode. Fall back to locking against
+          // the current on-screen position — if |world.x - offset - cur.x|
+          // dominates, keep y at cur.y (and vice versa).
+          const cs = frameStates.value.find(g => g.groupId === groupId)?.circles[circleIdx];
+          if (cs) {
+            const dx = nx - cs.x;
+            const dy = ny - cs.y;
+            if (Math.abs(dx) >= Math.abs(dy)) ny = cs.y;
+            else nx = cs.x;
+          }
+        }
+        setKeyframeAtCurrentFrame(layer.id, { x: nx, y: ny });
+      } else {
+        // Multi-target rigid translate.
+        const { anchorX, anchorY, targets } = this.dragging;
+        let dx = world.x - anchorX;
+        let dy = world.y - anchorY;
+        // Shift axis-lock: whichever axis has the larger magnitude wins,
+        // the other is zeroed. Applied to the shared delta so every target
+        // moves together on the same axis.
+        if (e.shiftKey) {
+          if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+          else dx = 0;
+        }
+        const updates = new Map<string, { x: number; y: number }>();
+        for (const t of targets) {
+          updates.set(t.layerId, { x: t.origX + dx, y: t.origY + dy });
+        }
+        setKeyframesAtCurrentFrameBatch(updates);
+      }
     } else if (this.panning) {
       this.cam.x = this.camStart.x + (e.clientX - this.panStart.x) / this.cam.zoom;
       this.cam.y = this.camStart.y + (e.clientY - this.panStart.y) / this.cam.zoom;
@@ -303,6 +412,21 @@ export class ViewportRenderer {
       }
       const px = 0.75 / this.cam.zoom;
       const pairs = groupData ? getCirclePairsFromRelations(groupData.circles) : [];
+
+      // ── Optional canvas clip ──
+      // When clipToCanvas is on, every pixel of the metaball fills + stubs
+      // below is confined to the project canvas rect — a preview of what
+      // the exported frame actually contains. Selection rings and relation
+      // previews are drawn AFTER ctx.restore() so they remain visible even
+      // when a circle extends past the canvas edge.
+      const doClip = clipToCanvas.value;
+      if (doClip) {
+        ctx.save();
+        const vp = project.value.viewport;
+        ctx.beginPath();
+        ctx.rect(0, 0, vp.width, vp.height);
+        ctx.clip();
+      }
 
       // Draw all circles as base
       for (const c of circles) this.drawCircle(ctx, c, blobColor);
@@ -554,6 +678,39 @@ export class ViewportRenderer {
         }
       }
 
+      // Close the canvas clip before drawing selection / relation overlays
+      // so they remain visible when circles hang off the edge.
+      if (doClip) ctx.restore();
+
+      // ── Multi-select rings ──
+      // Draw an accent ring around every circle in this group that is part
+      // of the effective multi-layer set. Runs before the single-selection
+      // ring so the primary (last clicked) circle's ring paints on top.
+      // Uses `effectiveMultiLayers` (explicit set ∪ layers whose every
+      // keyframe is selected on the timeline) so "all-keyframes-selected"
+      // layers get the same ring as explicitly shift-clicked ones.
+      const multiSet = effectiveMultiLayers.value;
+      if (multiSet.size > 0 && groupData) {
+        const darkGlow = resolvedTheme.value === 'dark';
+        ctx.save();
+        if (darkGlow) {
+          ctx.shadowColor = '#ff6b35';
+          ctx.shadowBlur = 10;
+        }
+        ctx.strokeStyle = '#ff6b35';
+        ctx.lineWidth = 2 / this.cam.zoom;
+        for (let ci = 0; ci < groupData.circles.length; ci++) {
+          const layer = groupData.circles[ci];
+          if (!multiSet.has(layer.id)) continue;
+          if (ci >= circles.length) continue;
+          const c = circles[ci];
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, c.r + 3 / this.cam.zoom, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // Selection highlight
       if (gs.groupId === selectedGroupId.value) {
         const selLay = selectedLayerId.value;
@@ -562,11 +719,22 @@ export class ViewportRenderer {
           const selIdx = group.circles.findIndex(c => c.id === selLay);
           if (selIdx >= 0 && selIdx < circles.length) {
             const selCircle = circles[selIdx];
+            // In dark theme, give the accent ring a soft glow — shadows
+            // render in screen-space so the blur radius doesn't scale with
+            // camera zoom. Skipped in light mode where the orange already
+            // pops plenty against the near-white canvas.
+            const glow = resolvedTheme.value === 'dark';
+            ctx.save();
+            if (glow) {
+              ctx.shadowColor = '#ff6b35';
+              ctx.shadowBlur = 10;
+            }
             ctx.beginPath();
             ctx.arc(selCircle.x, selCircle.y, selCircle.r + 3 / this.cam.zoom, 0, Math.PI * 2);
             ctx.strokeStyle = '#ff6b35';
             ctx.lineWidth = 2 / this.cam.zoom;
             ctx.stroke();
+            ctx.restore();
 
             // Relation preview — dashed animated lines + center dots
             if (relationPreviewCircleId.value === selLay) {

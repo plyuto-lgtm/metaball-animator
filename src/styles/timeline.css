@@ -172,6 +172,18 @@
   background: var(--fg-a-02);
 }
 
+/* Multi-select marker (shift-clicked layers). Same orange stripe as the
+   primary selection, but no text-color change so the "last clicked"
+   (primary) layer still reads as the editor's focus. Combines naturally
+   with .selected (thicker stripe reads as "primary among the group"). */
+.layer-item.multi-selected {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.layer-item.multi-selected:not(.selected) {
+  color: var(--text);
+}
+
 .layer-delete-btn {
   display: none;
   align-items: center;

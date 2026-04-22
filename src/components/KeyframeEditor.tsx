@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
@@ -10,6 +10,16 @@ export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
   const layerId = selectedLayerId.value;
   const segIdx = selectedSegmentIdx.value;
+
+  // Multi-selection short-circuit: when 2+ layers are effectively selected
+  // (explicit shift-clicks OR every keyframe of a layer selected), collapse
+  // the editor down to just the layer-name roster and the alignment grid.
+  // Per-item x/y/r/relation doesn't make sense on a heterogeneous set, and
+  // this is the only action that *does* apply across the whole set.
+  const effMulti = effectiveMultiLayers.value;
+  if (effMulti.size >= 2) {
+    return <MultiSelectionPanel layerIds={Array.from(effMulti)} />;
+  }
 
   if (!groupId) return null;
 
@@ -163,6 +173,67 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
         <div style={sectionLabel}>Fill Color</div>
         <UIColorPicker color={group.color} onChange={updateColor} />
       </div>
+
+      {/* Group-level alignment — all circles in the group are the target
+          set. Single-circle groups align to the canvas; 2+ align within
+          the group's bounding box. */}
+      <AlignmentButtons layerIds={group.circles.map(c => c.id)} />
+    </div>
+  );
+}
+
+// ─── Multi-selection Panel ───
+
+/** Shown when 2+ layers are effectively selected. Lists the selected layer
+ *  names (so the user can confirm what they're about to align) and exposes
+ *  the alignment grid. Per-layer controls (x/y/r, relation, color) are
+ *  intentionally hidden — they'd be ambiguous across a heterogeneous set. */
+function MultiSelectionPanel({ layerIds }: { layerIds: string[] }) {
+  const p = project.value;
+
+  // Resolve each layerId to a {name, groupName, groupColor} row. A layer
+  // can belong to any group, so we walk all groups to find each one.
+  const entries: Array<{ id: string; name: string; groupName: string; groupColor: string }> = [];
+  for (const id of layerIds) {
+    for (const g of p.groups) {
+      const l = g.circles.find(c => c.id === id);
+      if (l) { entries.push({ id, name: l.name, groupName: g.name, groupColor: g.color }); break; }
+    }
+  }
+
+  return (
+    <div style={panelStyle}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{
+          fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
+          textTransform: 'uppercase', letterSpacing: '0.8px',
+        }}>
+          {entries.length} selected
+        </span>
+        <UIButton size="sm" variant="ghost" onClick={() => clearMultiSelection()} title="Clear multi-selection">
+          Clear
+        </UIButton>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '180px', overflowY: 'auto' }}>
+        {entries.map(e => (
+          <div key={e.id} style={{
+            display: 'flex', alignItems: 'center', gap: '8px',
+            height: '22px', padding: '0 6px',
+            fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
+          }}>
+            <span aria-hidden style={{
+              width: '8px', height: '8px', borderRadius: '50%',
+              background: e.groupColor, flexShrink: 0,
+              boxShadow: '0 0 0 0.5px rgba(255,255,255,0.25)',
+            }} />
+            <span style={{ color: 'var(--text)', flexShrink: 0 }}>{e.name}</span>
+            <span style={{ opacity: 0.6 }}>· {e.groupName}</span>
+          </div>
+        ))}
+      </div>
+
+      <AlignmentButtons layerIds={layerIds} />
     </div>
   );
 }
@@ -294,6 +365,11 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
 
       <UIInput label="R" value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} inline />
 
+      {/* Alignment — single-layer path only. Multi-selection short-circuits
+          above to MultiSelectionPanel, so here `layerIds` is just this one
+          circle and the buttons render under the "Align to canvas" label. */}
+      <AlignmentButtons layerIds={[layer.id]} />
+
       {/* Relation — show when group has 2+ circles */}
       {group.circles.length >= 2 && (
         <RelationEditor layer={layer} group={group} />
@@ -301,6 +377,138 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
 
     </div>
   );
+}
+
+// ─── Alignment Buttons ───
+
+/** Six alignment actions + two distribute actions laid out in two rows of
+ *  four. The button row is disabled for distribute unless there are 3+
+ *  targets. The header label flips between "Align to canvas" (1 target)
+ *  and "Align" (2+ targets) so the current mode reads at a glance. */
+function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
+  if (layerIds.length === 0) return null;
+  const isSingle = layerIds.length === 1;
+  const canDistribute = layerIds.length >= 3;
+
+  const Btn = ({ mode, title, disabled }: { mode: AlignMode; title: string; disabled?: boolean }) => (
+    <button
+      onClick={() => { if (!disabled) alignCircles(layerIds, mode); }}
+      disabled={disabled}
+      title={title}
+      style={alignBtnStyle(disabled)}
+    >
+      <AlignIcon mode={mode} />
+    </button>
+  );
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', marginTop: '4px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+        <div style={sectionLabel}>{isSingle ? 'Align to canvas' : `Align (${layerIds.length})`}</div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+        <Btn mode="left" title="Align left" />
+        <Btn mode="center-h" title="Align center (horizontal)" />
+        <Btn mode="right" title="Align right" />
+        <Btn mode="distribute-h" title="Distribute horizontally (equal spacing)" disabled={!canDistribute} />
+        <Btn mode="top" title="Align top" />
+        <Btn mode="center-v" title="Align middle (vertical)" />
+        <Btn mode="bottom" title="Align bottom" />
+        <Btn mode="distribute-v" title="Distribute vertically (equal spacing)" disabled={!canDistribute} />
+      </div>
+    </div>
+  );
+}
+
+function alignBtnStyle(disabled?: boolean): Record<string, string> {
+  return {
+    height: '28px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: disabled ? 'var(--text-dim)' : 'var(--text)',
+    background: 'transparent',
+    border: '1px solid var(--border)',
+    borderRadius: '3px',
+    cursor: disabled ? 'default' : 'pointer',
+    opacity: disabled ? '0.35' : '1',
+    transition: 'background 0.12s, color 0.12s, border-color 0.12s',
+  };
+}
+
+/** Inline SVG alignment icons. Each 16×16 viewport shows a reference edge
+ *  (line) and two stylised bars/boxes snapping to it, matching the action
+ *  the button will perform. Distribute icons show three evenly-spaced bars
+ *  along the axis. Stays theme-agnostic via `currentColor`. */
+function AlignIcon({ mode }: { mode: AlignMode }) {
+  const common = { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'currentColor' };
+  const stroke = { stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round' as const };
+  switch (mode) {
+    case 'left':
+      return (
+        <svg {...common}>
+          <line x1="2" y1="1.5" x2="2" y2="14.5" {...stroke} />
+          <rect x="3" y="3.5" width="8" height="3" rx="0.5" />
+          <rect x="3" y="9.5" width="11" height="3" rx="0.5" />
+        </svg>
+      );
+    case 'right':
+      return (
+        <svg {...common}>
+          <line x1="14" y1="1.5" x2="14" y2="14.5" {...stroke} />
+          <rect x="5" y="3.5" width="8" height="3" rx="0.5" />
+          <rect x="2" y="9.5" width="11" height="3" rx="0.5" />
+        </svg>
+      );
+    case 'center-h':
+      return (
+        <svg {...common}>
+          <line x1="8" y1="1.5" x2="8" y2="14.5" {...stroke} />
+          <rect x="4" y="3.5" width="8" height="3" rx="0.5" />
+          <rect x="2.5" y="9.5" width="11" height="3" rx="0.5" />
+        </svg>
+      );
+    case 'top':
+      return (
+        <svg {...common}>
+          <line x1="1.5" y1="2" x2="14.5" y2="2" {...stroke} />
+          <rect x="3.5" y="3" width="3" height="8" rx="0.5" />
+          <rect x="9.5" y="3" width="3" height="11" rx="0.5" />
+        </svg>
+      );
+    case 'bottom':
+      return (
+        <svg {...common}>
+          <line x1="1.5" y1="14" x2="14.5" y2="14" {...stroke} />
+          <rect x="3.5" y="5" width="3" height="8" rx="0.5" />
+          <rect x="9.5" y="2" width="3" height="11" rx="0.5" />
+        </svg>
+      );
+    case 'center-v':
+      return (
+        <svg {...common}>
+          <line x1="1.5" y1="8" x2="14.5" y2="8" {...stroke} />
+          <rect x="3.5" y="4" width="3" height="8" rx="0.5" />
+          <rect x="9.5" y="2.5" width="3" height="11" rx="0.5" />
+        </svg>
+      );
+    case 'distribute-h':
+      return (
+        <svg {...common}>
+          <rect x="1" y="4" width="3" height="8" rx="0.5" />
+          <rect x="6.5" y="4" width="3" height="8" rx="0.5" />
+          <rect x="12" y="4" width="3" height="8" rx="0.5" />
+        </svg>
+      );
+    case 'distribute-v':
+      return (
+        <svg {...common}>
+          <rect x="4" y="1" width="8" height="3" rx="0.5" />
+          <rect x="4" y="6.5" width="8" height="3" rx="0.5" />
+          <rect x="4" y="12" width="8" height="3" rx="0.5" />
+        </svg>
+      );
+  }
 }
 
 // ─── Relation Editor (simple toggles) ───

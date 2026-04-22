@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { project, showDebug, snapToPixel, cameraZoom, zoomCommand } from '../model/store';
+import { project, showDebug, snapToPixel, clipToCanvas, cameraZoom, zoomCommand } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Download, Settings, Magnet, Palette } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, Settings, Magnet, Palette, Crop } from 'iconoir-react';
 import { UIButton } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
 import { AppearanceGrid } from './SettingsModal';
@@ -25,6 +25,9 @@ export function Toolbar({ onExport }: Props) {
         {/* ── Tools ── */}
         <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel grid">
           <Magnet width={16} height={16} />
+        </UIButton>
+        <UIButton icon active={clipToCanvas.value} onClick={() => { clipToCanvas.value = !clipToCanvas.value; }} title="Clip shapes to canvas (preview export)">
+          <Crop width={16} height={16} />
         </UIButton>
         <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Toggle debug">
           <Bug width={16} height={16} />

@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'preact/hooks';
-import { selectedGroupId } from '../model/store';
+import { selectedGroupId, effectiveMultiLayers } from '../model/store';
 import { KeyframeEditor } from './KeyframeEditor';
 
 type Corner = 'rb' | 'rt' | 'lb' | 'lt';
@@ -7,7 +7,10 @@ type Corner = 'rb' | 'rt' | 'lb' | 'lt';
 const MARGIN = 12;
 
 export function RightSidebar() {
-  if (!selectedGroupId.value) return null;
+  // Show whenever there's a group focus OR a cross-group multi-selection
+  // (the alignment-only panel needs to render even when the multi-set was
+  // promoted purely from "all keyframes selected" without a primary group).
+  if (!selectedGroupId.value && effectiveMultiLayers.value.size < 2) return null;
 
   const [corner, setCorner] = useState<Corner>('rb');
   const [dragging, setDragging] = useState(false);

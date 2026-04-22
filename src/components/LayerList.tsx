@@ -1,4 +1,4 @@
-import { project, selectedGroupId, selectedLayerId, addCircleToGroup, removeCircleFromGroup, addGroup } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, addGroup } from '../model/store';
 import { Plus, Trash } from 'iconoir-react';
 import { UIButton } from './UI';
 import type { MetaballGroup } from '../model/types';
@@ -27,7 +27,11 @@ function GroupItem({ group }: { group: MetaballGroup }) {
     <div class="layer-group">
       <div
         class={`layer-group-header ${isSelected ? 'selected' : ''}`}
-        onClick={() => { selectedGroupId.value = group.id; selectedLayerId.value = null; }}
+        onClick={() => {
+          clearMultiSelection();
+          selectedGroupId.value = group.id;
+          selectedLayerId.value = null;
+        }}
       >
         <span class="layer-group-name">{group.name}</span>
         <span
@@ -56,11 +60,24 @@ function LayerItem({ layerId, name, groupId, canDelete }: {
   layerId: string; name: string; groupId: string; canDelete: boolean;
 }) {
   const isSelected = selectedLayerId.value === layerId;
+  // Read from the effective set so a layer whose every keyframe is
+  // selected on the timeline gets the same orange stripe as an
+  // explicitly shift-clicked layer — they behave identically downstream.
+  const isMultiSelected = effectiveMultiLayers.value.has(layerId);
 
   return (
     <div
-      class={`layer-item ${isSelected ? 'selected' : ''}`}
-      onClick={() => {
+      class={`layer-item ${isSelected ? 'selected' : ''} ${isMultiSelected ? 'multi-selected' : ''}`}
+      onClick={(e: MouseEvent) => {
+        if (e.shiftKey) {
+          // Shift-click: toggle this layer in the multi-selection set.
+          // Keeps single-layer selection in sync so the editor panel
+          // follows the most recently clicked layer.
+          toggleMultiLayer(groupId, layerId);
+          return;
+        }
+        // Plain click: replace multi-selection with just this layer.
+        clearMultiSelection();
         selectedGroupId.value = groupId;
         selectedLayerId.value = layerId;
       }}
