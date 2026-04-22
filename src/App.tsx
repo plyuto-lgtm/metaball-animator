@@ -7,7 +7,7 @@ import { ExportModal } from './components/ExportModal';
 import { useEffect } from 'preact/hooks';
 import { togglePlayback, stepForward, stepBackward, goToStart, goToEnd, scrubTo } from './model/playback';
 import { undo, redo } from './model/history';
-import { selectedLayerId, currentFrame, nudgeSelectedCircles, effectiveMultiLayers } from './model/store';
+import { selectedLayerId, currentFrame, nudgeSelectedCircles, effectiveMultiLayers, nudgeStep, nudgeStepShift } from './model/store';
 
 export function App() {
   const [showExport, setShowExport] = useState(false);
@@ -33,9 +33,9 @@ export function App() {
         case 'ArrowUp':
         case 'ArrowDown': {
           // When a circle layer is selected, arrows nudge it on the canvas
-          // (1px, or 10px with Shift). Otherwise fall back to scrubbing the
-          // playhead with Left/Right.
-          const step = e.shiftKey ? 10 : 1;
+          // by `nudgeStep` (or `nudgeStepShift` with Shift). Otherwise fall
+          // back to scrubbing the playhead with Left/Right.
+          const step = e.shiftKey ? nudgeStepShift.value : nudgeStep.value;
           let dx = 0, dy = 0;
           if (e.code === 'ArrowRight') dx = step;
           else if (e.code === 'ArrowLeft') dx = -step;

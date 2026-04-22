@@ -384,8 +384,12 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
 /** Six alignment actions + two distribute actions laid out in two rows of
  *  four. The button row is disabled for distribute unless there are 3+
  *  targets. The header label flips between "Align to canvas" (1 target)
- *  and "Align" (2+ targets) so the current mode reads at a glance. */
-function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
+ *  and "Align" (2+ targets) so the current mode reads at a glance.
+ *
+ *  Exported so `RightSidebar` can render it as its own floating panel
+ *  above the item-settings panel — moving the alignment controls out of
+ *  the scroll stack inside the main inspector. */
+export function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
   if (layerIds.length === 0) return null;
   const isSingle = layerIds.length === 1;
   const canDistribute = layerIds.length >= 3;
@@ -396,17 +400,24 @@ function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
       disabled={disabled}
       title={title}
       style={alignBtnStyle(disabled)}
+      onMouseEnter={(e) => { if (!disabled) (e.currentTarget as HTMLElement).style.background = 'var(--fg-a-06)'; }}
+      onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
     >
       <AlignIcon mode={mode} />
     </button>
   );
 
+  // Bare section (no border-top / margin-top). RightSidebar wraps this
+  // in a `.floating-panel` that supplies the chrome; stacking extra
+  // separators on top of the panel border looked redundant.
   return (
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', marginTop: '4px' }}>
+    <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
         <div style={sectionLabel}>{isSingle ? 'Align to canvas' : `Align (${layerIds.length})`}</div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+      {/* Single row, borderless ghost icons — matches the transport-button
+          visual weight so the panel doesn't look like a separate form. */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '2px' }}>
         <Btn mode="left" title="Align left" />
         <Btn mode="center-h" title="Align center (horizontal)" />
         <Btn mode="right" title="Align right" />
@@ -421,18 +432,23 @@ function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
 }
 
 function alignBtnStyle(disabled?: boolean): Record<string, string> {
+  // Ghost / borderless — same visual weight as the transport play/step
+  // buttons. Hover feedback comes from the background tint alone so the
+  // eight icons read as a single horizontal rail of actions rather than
+  // eight separate form controls.
   return {
-    height: '28px',
+    height: '24px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     color: disabled ? 'var(--text-dim)' : 'var(--text)',
     background: 'transparent',
-    border: '1px solid var(--border)',
+    border: 'none',
     borderRadius: '3px',
+    padding: '0',
     cursor: disabled ? 'default' : 'pointer',
     opacity: disabled ? '0.35' : '1',
-    transition: 'background 0.12s, color 0.12s, border-color 0.12s',
+    transition: 'background 0.12s, color 0.12s',
   };
 }
 

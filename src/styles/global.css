@@ -8,6 +8,12 @@
   --bg-track: #0d0d0e;
   --border: rgba(255,255,255,0.06);
   --border-strong: rgba(255,255,255,0.12);
+  /* Hairline outline for floating surfaces (dropdowns, popovers, modal
+     panels). 10% foreground alpha at 0.5px renders as a crisp 1-device-
+     pixel hairline on 2x displays — subtle but clearly separated from
+     the backdrop. Flips polarity per theme so the same rule works on
+     both. */
+  --outline-panel: rgba(255,255,255,0.10);
   --blob: #e8e4de;
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.15);
@@ -61,6 +67,7 @@
   --bg-track: #ecebe6;
   --border: rgba(0,0,0,0.08);
   --border-strong: rgba(0,0,0,0.15);
+  --outline-panel: rgba(0,0,0,0.10);
   --blob: #141416;
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.16);
@@ -78,8 +85,12 @@
   --fg-a-15: rgba(0,0,0,0.18);
   --fg-a-25: rgba(0,0,0,0.30);
 
-  --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.12);
-  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
+  /* Lighter-weight shadows in light mode — the dark-theme values
+     reproduced 1:1 looked overly heavy against white panels. Shorter
+     blur radius + lower alpha keeps the elevation cue without the
+     "dropped from a mile up" feel. */
+  --shadow-panel: 0 4px 14px rgba(0, 0, 0, 0.06);
+  --shadow-popover: 0 4px 12px rgba(0, 0, 0, 0.08);
 
   --danger: #ef4444;
   --danger-dim: rgba(239,68,68,0.12);
@@ -168,7 +179,7 @@ input[type="text"] {
   color: var(--text);
   height: 24px;
   padding: 0 6px;
-  border-radius: 3px;
+  border-radius: 4px;
   width: 52px;
   outline: none;
   box-sizing: border-box;

@@ -7,12 +7,21 @@ import { TimelineCanvasRenderer } from '../renderer/timeline-canvas';
 export function Timeline() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<TimelineCanvasRenderer | null>(null);
+  const sidebarScrollRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(280);
 
   useEffect(() => {
     if (!canvasRef.current) return;
     const renderer = new TimelineCanvasRenderer(canvasRef.current);
     rendererRef.current = renderer;
+
+    // Wheel-over-canvas nudges renderer.scrollY; mirror it onto the
+    // sidebar's scrollTop so the list rides along. Guarded by a simple
+    // equality check to avoid re-entering the sidebar's own onScroll.
+    renderer.onScrollYChange = (y) => {
+      const el = sidebarScrollRef.current;
+      if (el && el.scrollTop !== y) el.scrollTop = y;
+    };
 
     const ro = new ResizeObserver(() => renderer.resize());
     ro.observe(canvasRef.current.parentElement!);
@@ -21,6 +30,15 @@ export function Timeline() {
       renderer.destroy();
       ro.disconnect();
     };
+  }, []);
+
+  // Sidebar scroll → canvas scrollY. The canvas render loop runs every
+  // frame so we don't need to explicitly request a repaint here.
+  const onSidebarScroll = useCallback(() => {
+    const el = sidebarScrollRef.current;
+    const r = rendererRef.current;
+    if (!el || !r) return;
+    if (r.scrollY !== el.scrollTop) r.scrollY = el.scrollTop;
   }, []);
 
   const onResizeHeight = useCallback((e: PointerEvent) => {
@@ -50,7 +68,7 @@ export function Timeline() {
       <div class="resize-handle-h" onPointerDown={onResizeHeight} />
       <PlaybackControls />
       <div class={`timeline-body ${showEasingCurves.value ? 'easing-expanded' : ''}`}>
-        <LayerList />
+        <LayerList scrollRef={sidebarScrollRef} onScroll={onSidebarScroll} />
         <div class="track-area">
           <canvas ref={canvasRef} />
         </div>

@@ -21,16 +21,19 @@ export function PlaybackControls() {
 
   return (
     <div class="playback-bar">
-      {/* ── Transport ── */}
+      {/* ── Transport ──
+           Icons are self-explanatory in a playback bar context, so the
+           custom hover tooltips would just add visual noise. `title` still
+           sets `aria-label` for screen readers via UIButton. */}
       <div class="playback-group">
-        <UIButton icon size="sm" variant="ghost" onClick={goToStart} title="Go to start"><SkipPrev width={16} height={16} /></UIButton>
-        <UIButton icon size="sm" variant="ghost" onClick={stepBackward} title="Step back"><Rewind width={16} height={16} /></UIButton>
-        <UIButton icon size="sm" variant="ghost" active={playing} onClick={togglePlayback} title={playing ? 'Pause' : 'Play'}>
+        <UIButton icon size="sm" variant="ghost" noTooltip onClick={goToStart} title="Go to start"><SkipPrev width={16} height={16} /></UIButton>
+        <UIButton icon size="sm" variant="ghost" noTooltip onClick={stepBackward} title="Step back"><Rewind width={16} height={16} /></UIButton>
+        <UIButton icon size="sm" variant="ghost" noTooltip active={playing} onClick={togglePlayback} title={playing ? 'Pause' : 'Play'}>
           {playing ? <Pause width={16} height={16} /> : <Play width={16} height={16} />}
         </UIButton>
-        <UIButton icon size="sm" variant="ghost" onClick={stepForward} title="Step forward"><Forward width={16} height={16} /></UIButton>
-        <UIButton icon size="sm" variant="ghost" onClick={goToEnd} title="Go to end"><SkipNext width={16} height={16} /></UIButton>
-        <UIButton icon size="sm" variant="ghost" active={looping} onClick={() => { isLooping.value = !isLooping.value; }} title="Toggle loop" style={{ marginLeft: '24px' }}>
+        <UIButton icon size="sm" variant="ghost" noTooltip onClick={stepForward} title="Step forward"><Forward width={16} height={16} /></UIButton>
+        <UIButton icon size="sm" variant="ghost" noTooltip onClick={goToEnd} title="Go to end"><SkipNext width={16} height={16} /></UIButton>
+        <UIButton icon size="sm" variant="ghost" noTooltip active={looping} onClick={() => { isLooping.value = !isLooping.value; }} title="Toggle loop" style={{ marginLeft: '24px' }}>
           <Repeat width={16} height={16} />
         </UIButton>
       </div>
@@ -47,13 +50,14 @@ export function PlaybackControls() {
 
       {/* ── Edit actions ── */}
       <div class="playback-group">
-        <UIButton icon size="sm" variant="ghost" onClick={addKeyframeAtCurrentFrame} disabled={!selectedGroupId.value} title="Add keyframe at current frame">
+        <UIButton icon size="sm" variant="ghost" noTooltip onClick={addKeyframeAtCurrentFrame} disabled={!selectedGroupId.value} title="Add keyframe at current frame">
           <KeyframePlus width={16} height={16} />
         </UIButton>
         <UIButton
           icon
           size="sm"
           variant="ghost"
+          noTooltip
           onClick={flipSelectedSegment}
           disabled={selectedSegmentIdx.value === null}
           title="Flip — swap start/end values of the selected segment"
@@ -66,7 +70,7 @@ export function PlaybackControls() {
 
       {/* ── View toggles ── */}
       <div class="playback-group">
-        <UIButton icon size="sm" active={showEasingCurves.value} onClick={() => { showEasingCurves.value = !showEasingCurves.value; }} title="Value graphs">
+        <UIButton icon size="sm" noTooltip active={showEasingCurves.value} onClick={() => { showEasingCurves.value = !showEasingCurves.value; }} title="Value graphs">
           <GraphUp width={16} height={16} />
         </UIButton>
       </div>
@@ -135,21 +139,6 @@ function FpsDropdown({ fps }: { fps: number }) {
               {p} fps
             </button>
           ))}
-          <div class="dropdown-sep" />
-          <div style={{ padding: '6px 12px', display: 'flex', gap: '6px', alignItems: 'center' }}>
-            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>Custom</span>
-            <input
-              type="number"
-              value={fps}
-              min={1}
-              max={240}
-              style={{ width: '60px' }}
-              onChange={e => {
-                const v = parseInt((e.target as HTMLInputElement).value, 10);
-                if (!isNaN(v) && v > 0) setProjectFps(v);
-              }}
-            />
-          </div>
         </div>
       )}
     </div>

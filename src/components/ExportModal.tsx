@@ -47,7 +47,7 @@ export function ExportModal({ onClose }: Props) {
     >
       <div style={{
         background: 'var(--bg-panel)',
-        border: '1px solid var(--border)',
+        border: '0.5px solid var(--outline-panel)',
         borderRadius: '8px',
         padding: '20px',
         width: '320px',

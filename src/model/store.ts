@@ -114,7 +114,14 @@ export const snapToPixel = signal(true);
 /** When on, the viewport clips metaball rendering to the project canvas
  *  rect — a "preview-export" mode so anything outside the canvas is
  *  hidden on-screen the same way it would be in the final output. */
-export const clipToCanvas = signal(false);
+export const clipToCanvas = signal(true);
+
+/** Arrow-key nudge steps (world pixels). `nudgeStep` is the plain arrow
+ *  distance; `nudgeStepShift` kicks in when Shift is held. Exposed as
+ *  signals so the Settings dropdown can rewire them live without
+ *  threading props through App.tsx. */
+export const nudgeStep = signal(1);
+export const nudgeStepShift = signal(10);
 
 // Camera zoom — synced from ViewportRenderer for UI display
 export const cameraZoom = signal(1);
@@ -192,6 +199,16 @@ export function createGroup(
     connection: { ...DEFAULT_CONNECTION },
     visible: true,
   };
+}
+
+/** Update the project's display name. Empty/whitespace is rejected so
+ *  the title bar, export filenames, and JSON metadata never fall back to
+ *  a silent blank. */
+export function setProjectName(name: string): void {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === project.value.name) return;
+  pushSnapshot();
+  project.value = { ...project.value, name: trimmed };
 }
 
 /** Switch the project to a new frame rate.

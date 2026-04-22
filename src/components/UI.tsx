@@ -30,9 +30,9 @@ export function getDropdownPosition(triggerEl: HTMLElement | null | undefined, m
 // ─── UIButton ───
 
 const btnSizes = {
-  sm: { height: 24, padding: '0 6px', iconSize: 12 },
-  md: { height: 28, padding: '0 10px', iconSize: 16 },
-  lg: { height: 32, padding: '0 14px', iconSize: 16 },
+  sm: { height: 24, padding: '0 6px', iconSize: 12, radius: 4 },
+  md: { height: 28, padding: '0 10px', iconSize: 16, radius: 6 },
+  lg: { height: 32, padding: '0 14px', iconSize: 16, radius: 6 },
 } as const;
 
 const btnVariants = {
@@ -65,7 +65,7 @@ const btnVariants = {
 export type ButtonSize = keyof typeof btnSizes;
 export type ButtonVariant = keyof typeof btnVariants;
 
-export function UIButton({ children, onClick, size = 'md', variant = 'default', icon, active, disabled, title, style }: {
+export function UIButton({ children, onClick, size = 'md', variant = 'default', icon, active, disabled, title, noTooltip, style }: {
   children?: preact.ComponentChildren;
   onClick?: (e: MouseEvent) => void;
   size?: ButtonSize;
@@ -74,6 +74,10 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
   active?: boolean; // toggle active state (uses primary colors)
   disabled?: boolean;
   title?: string;
+  /** Suppress the custom hover tooltip. `title` still sets `aria-label` for
+   *  screen readers — useful when the button's icon is self-explanatory in
+   *  context (e.g. transport controls grouped into a playback bar). */
+  noTooltip?: boolean;
   style?: Record<string, any>;
 }) {
   const s = btnSizes[size];
@@ -85,42 +89,79 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
   };
   const v = active ? activeStyle : btnVariants[variant];
 
+  // Custom tooltip: shows on hover after a short delay, styled to match the
+  // app's panel tokens so it reads as part of the UI rather than the
+  // browser's default native bubble. aria-label preserves accessibility
+  // without triggering the native `title` tooltip alongside our own.
+  const [hover, setHover] = useState(false);
+
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      class="ui-btn"
-      style={{
-        height: `${s.height}px`,
-        padding: icon ? '0' : s.padding,
-        width: icon ? `${s.height}px` : undefined,
-        color: v.color,
-        border: v.border,
-        background: v.background,
-        borderRadius: '3px',
-        fontSize: 'var(--fs-md)',
-        fontFamily: "'DM Mono', monospace",
-        textTransform: 'uppercase',
-        letterSpacing: '0.5px',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '4px',
-        cursor: disabled ? 'default' : 'pointer',
-        opacity: disabled ? 0.35 : 1,
-        transition: 'background 0.15s, border-color 0.15s',
-        ...style,
-      }}
-      onMouseEnter={(e) => {
-        if (!disabled) (e.currentTarget as HTMLElement).style.background = v.hoverBg;
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLElement).style.background = v.background;
-      }}
-    >
-      {children}
-    </button>
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={title}
+        class="ui-btn"
+        style={{
+          height: `${s.height}px`,
+          padding: icon ? '0' : s.padding,
+          width: icon ? `${s.height}px` : undefined,
+          color: v.color,
+          border: v.border,
+          background: v.background,
+          borderRadius: `${s.radius}px`,
+          fontSize: 'var(--fs-md)',
+          fontFamily: "'DM Mono', monospace",
+          textTransform: 'uppercase',
+          letterSpacing: '0.5px',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '4px',
+          cursor: disabled ? 'default' : 'pointer',
+          opacity: disabled ? 0.35 : 1,
+          transition: 'background 0.15s, border-color 0.15s',
+          ...style,
+        }}
+        onMouseEnter={(e) => {
+          if (!disabled) (e.currentTarget as HTMLElement).style.background = v.hoverBg;
+          setHover(true);
+        }}
+        onMouseLeave={(e) => {
+          (e.currentTarget as HTMLElement).style.background = v.background;
+          setHover(false);
+        }}
+      >
+        {children}
+      </button>
+      {title && hover && !disabled && !noTooltip && (
+        <span
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '5px 8px',
+            background: 'var(--bg-panel-glass)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            color: 'var(--text)',
+            border: '0.5px solid var(--outline-panel)',
+            borderRadius: 4,
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 11,
+            fontWeight: 400,
+            lineHeight: 1.3,
+            textTransform: 'none',
+            letterSpacing: 0,
+            whiteSpace: 'nowrap',
+            boxShadow: 'var(--shadow-popover)',
+            pointerEvents: 'none',
+            zIndex: 1000,
+          }}
+        >{title}</span>
+      )}
+    </span>
   );
 }
 
@@ -186,6 +227,58 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
   );
 }
 
+// ─── UIToggle ───
+
+/** Small on/off pill switch with a sliding knob. Designed to sit on the
+ *  right side of a row (e.g. dropdown items) as a compact alternative to
+ *  "On / Off" text. Width/height are fixed so every row it lands in reads
+ *  the same — no jitter when the value flips. */
+export function UIToggle({ checked, onChange, disabled }: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  const W = 26;
+  const H = 16;
+  const PAD = 2;
+  const knob = H - PAD * 2; // 12
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onChange(!checked); }}
+      style={{
+        position: 'relative',
+        width: `${W}px`, height: `${H}px`,
+        flexShrink: 0,
+        padding: 0,
+        border: 'none',
+        borderRadius: `${H / 2}px`,
+        background: checked ? 'var(--accent)' : 'var(--fg-a-08)',
+        cursor: disabled ? 'default' : 'pointer',
+        opacity: disabled ? 0.4 : 1,
+        transition: 'background 0.18s',
+        display: 'inline-block',
+      }}
+    >
+      <span
+        style={{
+          position: 'absolute',
+          top: `${PAD}px`,
+          left: checked ? `${W - PAD - knob}px` : `${PAD}px`,
+          width: `${knob}px`, height: `${knob}px`,
+          borderRadius: '50%',
+          background: '#fff',
+          boxShadow: '0 1px 2px rgba(0,0,0,0.25)',
+          transition: 'left 0.18s',
+        }}
+      />
+    </button>
+  );
+}
+
 // ─── UISlider ───
 
 export function HintIcon({ text }: { text: string }) {
@@ -212,10 +305,13 @@ export function HintIcon({ text }: { text: string }) {
             width: 240, padding: '12px 14px',
             // Use theme tokens so the tooltip reads as part of the panel
             // stack on both themes instead of a stark dark bubble pasted
-            // onto a white UI.
-            background: 'var(--bg-panel)',
+            // onto a white UI. Glass + backdrop-filter matches the rest
+            // of the popover stack (dropdown menus, floating panel).
+            background: 'var(--bg-panel-glass)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
             color: 'var(--text)',
-            border: '1px solid var(--border-strong)', borderRadius: 6,
+            border: '0.5px solid var(--outline-panel)', borderRadius: 6,
             fontFamily: 'Inter, system-ui, sans-serif',
             fontSize: 11, fontWeight: 400, lineHeight: 1.5,
             textTransform: 'none', letterSpacing: 0,

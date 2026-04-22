@@ -32,10 +32,10 @@ function accent(a: number): string {
   return `rgba(255,107,53,${adj})`;
 }
 
-const RULER_HEIGHT = 32;
-const TRACK_HEIGHT_NORMAL = 28;
-const TRACK_HEIGHT_CURVES = 56;
-const GROUP_HEADER_HEIGHT = 30; // matches layer-group-header height in CSS
+export const RULER_HEIGHT = 32;
+export const TRACK_HEIGHT_NORMAL = 28;
+export const TRACK_HEIGHT_CURVES = 56;
+export const GROUP_HEADER_HEIGHT = 30; // matches layer-group-header height in CSS
 const DIAMOND_SIZE = 7;
 const DEFAULT_PPF = 8;
 const MIN_PPF = 2;
@@ -58,6 +58,16 @@ export class TimelineCanvasRenderer {
   height = 0;
   dpr = 1;
   scrollX = 0;
+  /** Vertical pan of the row area (px). Drives the `trackY -= scrollY`
+   *  offset during draw and hit-testing so rows stay aligned with the
+   *  sidebar list, which scrolls in lockstep. Set externally by the
+   *  sidebar scroll listener; the wheel handler also nudges it and calls
+   *  `onScrollYChange` so the sidebar's scrollTop can follow. */
+  scrollY = 0;
+  /** Invoked when the renderer nudges scrollY itself (wheel over the
+   *  canvas). Lets the host component keep the sidebar's scrollTop in
+   *  sync without creating a feedback loop. */
+  onScrollYChange: ((y: number) => void) | null = null;
   ppf = DEFAULT_PPF; // pixels per frame (zoom level)
   private rafId = 0;
   private didInitialFit = false;
@@ -142,6 +152,25 @@ export class TimelineCanvasRenderer {
     const overscroll = timelineW > this.width ? this.width * 0.25 : 0;
     const maxScroll = Math.max(0, timelineW + overscroll - this.width);
     return Math.max(0, Math.min(maxScroll, v));
+  }
+
+  /** Total height of the row area (group headers + layer tracks), used
+   *  to bound vertical scroll and to share a max with the sidebar. */
+  contentHeight(): number {
+    const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
+    let h = 0;
+    for (const group of project.value.groups) {
+      h += GROUP_HEADER_HEIGHT + group.circles.length * trackH;
+    }
+    return h;
+  }
+
+  /** Clamp Y scroll to [0, contentHeight - viewportHeight]. The track
+   *  viewport is the canvas minus the ruler. */
+  clampScrollY(v: number): number {
+    const viewH = Math.max(0, this.height - RULER_HEIGHT);
+    const maxY = Math.max(0, this.contentHeight() - viewH);
+    return Math.max(0, Math.min(maxY, v));
   }
 
   destroy(): void {
@@ -458,10 +487,39 @@ export class TimelineCanvasRenderer {
       // Keep the frame under the cursor stable, then clamp so we never
       // reveal empty space past frame 0 or frame duration at low zooms.
       this.scrollX = this.clampScroll(frameAtMouse * this.ppf + LEFT_MARGIN - mouseX);
-    } else {
-      // Pan — clamp to the real timeline bounds (no overscroll sliver
-      // past the last frame).
+      return;
+    }
+
+    if (e.shiftKey) {
+      // Shift+wheel → pan timeline X using either axis. Lets mouse-wheel
+      // users (who only emit deltaY) still pan the timeline horizontally
+      // without claiming the plain-scroll direction.
       this.scrollX = this.clampScroll(this.scrollX + e.deltaX + e.deltaY);
+      return;
+    }
+
+    // Plain scroll — deltaX pans timeline X, deltaY scrolls the row list
+    // vertically in sync with the sidebar so rows stay attached to their
+    // labels. Only actually consume deltaY if there's somewhere to go; if
+    // content fits the viewport, fall through to horizontal pan so the
+    // old mouse-wheel behaviour doesn't regress when there's no overflow.
+    if (e.deltaX !== 0) {
+      this.scrollX = this.clampScroll(this.scrollX + e.deltaX);
+    }
+    if (e.deltaY !== 0) {
+      const viewH = Math.max(0, this.height - RULER_HEIGHT);
+      const maxY = Math.max(0, this.contentHeight() - viewH);
+      if (maxY > 0) {
+        const nextY = this.clampScrollY(this.scrollY + e.deltaY);
+        if (nextY !== this.scrollY) {
+          this.scrollY = nextY;
+          this.onScrollYChange?.(nextY);
+        }
+      } else {
+        // No vertical overflow — preserve the legacy "deltaY pans X"
+        // convenience so mouse-wheel users can still scrub the timeline.
+        this.scrollX = this.clampScroll(this.scrollX + e.deltaY);
+      }
     }
   };
 
@@ -748,7 +806,9 @@ export class TimelineCanvasRenderer {
     if (right - left < 3 && bottom - top < 3) return;
 
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
-    let trackY = RULER_HEIGHT;
+    // Start of row content, shifted up by the vertical scroll so the box
+    // select matches what the user visually sees.
+    let trackY = RULER_HEIGHT - this.scrollY;
 
     // Additive (shift-drag) preserves the existing selection; plain drag
     // starts from an empty set so the visible rubber-band represents the
@@ -796,7 +856,7 @@ export class TimelineCanvasRenderer {
   private hitTestKeyframe(x: number, y: number): { groupId: string; layerId: string; frame: number; kfIdx: number } | null {
     const groups = project.value.groups;
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
-    let trackY = RULER_HEIGHT;
+    let trackY = RULER_HEIGHT - this.scrollY;
 
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
@@ -818,7 +878,7 @@ export class TimelineCanvasRenderer {
   private hitTestSegment(x: number, y: number): { groupId: string; layerId: string; segmentIdx: number } | null {
     const groups = project.value.groups;
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
-    let trackY = RULER_HEIGHT;
+    let trackY = RULER_HEIGHT - this.scrollY;
 
     // Convert click to frame, then find which segment it falls in
     const clickFrame = (x - LEFT_MARGIN + this.scrollX) / this.ppf;
@@ -907,8 +967,13 @@ export class TimelineCanvasRenderer {
         ctx.strokeStyle = fg(0.04); ctx.lineWidth = 1; ctx.stroke();
       }
     }
-    ctx.beginPath(); ctx.moveTo(0, RULER_HEIGHT); ctx.lineTo(W, RULER_HEIGHT);
-    ctx.strokeStyle = fg(0.06); ctx.lineWidth = 1; ctx.stroke();
+    // Crisp 1px divider at the bottom of the ruler. `fillRect` avoids the
+    // half-pixel straddle a `stroke` at integer-y would produce, so this
+    // lands on a single physical pixel row — which lets the sidebar
+    // header's inset bottom border line up with it exactly instead of
+    // looking fuzzy-versus-crisp side-by-side.
+    ctx.fillStyle = fg(0.06);
+    ctx.fillRect(0, RULER_HEIGHT - 1, W, 1);
 
     // ─── Selection range bar (on the ruler) ───
     // Spans from the min to the max frame of whatever is currently selected:
@@ -1009,7 +1074,16 @@ export class TimelineCanvasRenderer {
     }
 
     // ─── Tracks ───
-    let trackY = RULER_HEIGHT;
+    // Keep the vertical scroll within bounds (row count or easing-curves
+    // toggle can change contentHeight between frames), then clip the row
+    // area so rows scrolled above the ruler don't paint over its ticks.
+    this.scrollY = this.clampScrollY(this.scrollY);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, RULER_HEIGHT, W, H - RULER_HEIGHT);
+    ctx.clip();
+
+    let trackY = RULER_HEIGHT - this.scrollY;
 
     for (const group of groups) {
       const isGroupSel = selGroup === group.id;
@@ -1224,6 +1298,10 @@ export class TimelineCanvasRenderer {
         trackY += trackH;
       }
     }
+
+    // End of clipped row area — playhead and ruler markers draw unclipped
+    // so they can cross into the ruler band without being cut off.
+    ctx.restore();
 
     // ─── Playhead ───
     const phX = this.frameToX(frame);

@@ -2,8 +2,16 @@ import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggle
 import { Plus, Trash } from 'iconoir-react';
 import { UIButton } from './UI';
 import type { MetaballGroup } from '../model/types';
+import type { Ref } from 'preact';
 
-export function LayerList() {
+/** The groups-list container scrolls independently of the pinned header.
+ *  The caller (Timeline) passes a ref + onScroll so it can mirror the
+ *  scrollTop onto the timeline canvas's `scrollY`, keeping each sidebar
+ *  row glued to its track in the canvas on the right. */
+export function LayerList({ scrollRef, onScroll }: {
+  scrollRef?: Ref<HTMLDivElement>;
+  onScroll?: (e: Event) => void;
+} = {}) {
   const groups = project.value.groups;
 
   return (
@@ -13,9 +21,11 @@ export function LayerList() {
           <Plus width={12} height={12} strokeWidth={2.2} /> Add Metaball
         </UIButton>
       </div>
-      {groups.map(group => (
-        <GroupItem key={group.id} group={group} />
-      ))}
+      <div class="layer-sidebar-scroll" ref={scrollRef} onScroll={onScroll}>
+        {groups.map(group => (
+          <GroupItem key={group.id} group={group} />
+        ))}
+      </div>
     </div>
   );
 }

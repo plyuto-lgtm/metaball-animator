@@ -78,8 +78,31 @@
      (black is invisible on a near-black panel); light theme uses faint
      black. */
   box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06);
-  overflow-y: auto;
+  /* Header stays pinned; only the inner `.layer-sidebar-scroll` moves,
+     which is what the timeline canvas's `scrollY` mirrors. Hiding overflow
+     here prevents a second scrollbar showing on the outer column. */
+  overflow: hidden;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Scrollable list of groups/items. Sized to fill everything below the
+   pinned header; its scrollTop drives the canvas renderer's scrollY.
+   Scrollbar is intentionally hidden — the list still scrolls (wheel /
+   programmatic sync from the canvas), but no visible bar clutters the
+   sidebar. The timeline-body still receives mouse-wheel scroll via the
+   canvas's wheel handler. */
+.layer-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none; /* Firefox */
+}
+.layer-sidebar-scroll::-webkit-scrollbar {
+  display: none;         /* Chromium / WebKit */
 }
 
 [data-theme="light"] .layer-sidebar {
@@ -97,6 +120,11 @@
   align-items: center;
   padding: 4px 6px;
   flex-shrink: 0;
+  /* Painted as an inset shadow instead of border-bottom so the header
+     stays exactly 32px (height has to match the canvas ruler on the
+     right). Aligns with the 1px divider the renderer draws at the
+     ruler's lower edge. */
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 
 .layer-group {
