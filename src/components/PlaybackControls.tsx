@@ -1,9 +1,9 @@
-import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, addKeyframeAtCurrentFrame } from '../model/store';
+import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, selectedSegmentIdx, addKeyframeAtCurrentFrame, flipSelectedSegment } from '../model/store';
 import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward,
 } from '../model/playback';
-import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp, KeyframePlus } from 'iconoir-react';
+import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp, KeyframePlus, FlipReverse } from 'iconoir-react';
 import { UIButton } from './UI';
 
 export function PlaybackControls() {
@@ -46,6 +46,16 @@ export function PlaybackControls() {
       <div class="playback-group">
         <UIButton icon size="sm" variant="ghost" onClick={addKeyframeAtCurrentFrame} disabled={!selectedGroupId.value} title="Add keyframe at current frame">
           <KeyframePlus width={16} height={16} />
+        </UIButton>
+        <UIButton
+          icon
+          size="sm"
+          variant="ghost"
+          onClick={flipSelectedSegment}
+          disabled={selectedSegmentIdx.value === null}
+          title="Flip — swap start/end values of the selected segment"
+        >
+          <FlipReverse width={16} height={16} />
         </UIButton>
       </div>
 

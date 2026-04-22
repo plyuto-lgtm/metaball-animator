@@ -4,7 +4,7 @@ import { undo, redo, canUndo, canRedo } from '../model/history';
 import { Undo, Redo, Bug, Download, Settings, Magnet, Palette } from 'iconoir-react';
 import { UIButton } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
-import { SettingsModal } from './SettingsModal';
+import { AppearanceGrid } from './SettingsModal';
 
 interface Props {
   onExport: () => void;
@@ -12,7 +12,6 @@ interface Props {
 
 export function Toolbar({ onExport }: Props) {
   const sep = <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />;
-  const [appSettingsOpen, setAppSettingsOpen] = useState(false);
 
   return (
     <>
@@ -49,15 +48,12 @@ export function Toolbar({ onExport }: Props) {
         {sep}
 
         {/* ── App settings (appearance, etc.) ── */}
-        <UIButton icon onClick={() => setAppSettingsOpen(true)} title="Settings">
-          <Palette width={16} height={16} />
-        </UIButton>
+        <AppearanceDropdown />
 
         {/* ── Connection & Export ── */}
         <ConnectionDropdown />
         <UIButton variant="primary" onClick={onExport}><Download width={16} height={16} /> Export</UIButton>
       </div>
-      {appSettingsOpen && <SettingsModal onClose={() => setAppSettingsOpen(false)} />}
     </>
   );
 }
@@ -93,7 +89,7 @@ function ZoomDropdown() {
 
   return (
     <div class="dropdown" ref={ref}>
-      <UIButton size="sm" active={open} onClick={() => setOpen(!open)} style={{ fontVariantNumeric: 'tabular-nums', minWidth: '52px' }}>
+      <UIButton active={open} onClick={() => setOpen(!open)} style={{ fontVariantNumeric: 'tabular-nums', minWidth: '52px' }}>
         {Math.round(zoom * 100)}%
       </UIButton>
       {open && (
@@ -149,7 +145,7 @@ function CanvasSizeDropdown() {
 
   return (
     <div class="dropdown" ref={ref} style={{ marginLeft: '6px' }}>
-      <UIButton size="sm" active={open} onClick={() => setOpen(!open)} title="Canvas settings"
+      <UIButton active={open} onClick={() => setOpen(!open)} title="Canvas settings"
         style={{ fontSize: 'var(--fs-sm)', color: open ? undefined : 'var(--text-dim)' }}
       >
         {vp.width}×{vp.height}
@@ -179,6 +175,35 @@ function CanvasSizeDropdown() {
               {p.label}
             </button>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Appearance Dropdown ───
+
+function AppearanceDropdown() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  return (
+    <div class="dropdown" ref={ref}>
+      <UIButton icon active={open} onClick={() => setOpen(!open)} title="Appearance">
+        <Palette width={16} height={16} />
+      </UIButton>
+      {open && (
+        <div class="dropdown-menu" style={{ width: '360px', padding: '12px', top: '100%', marginTop: '4px' }}>
+          <AppearanceGrid onSelect={() => setOpen(false)} />
         </div>
       )}
     </div>

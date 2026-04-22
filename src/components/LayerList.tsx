@@ -10,7 +10,7 @@ export function LayerList() {
     <div class="layer-sidebar">
       <div class="layer-sidebar-header">
         <UIButton size="sm" onClick={addGroup} style={{ width: '100%' }}>
-          <Plus width={12} height={12} /> Add Metaball
+          <Plus width={12} height={12} strokeWidth={2.2} /> Add Metaball
         </UIButton>
       </div>
       {groups.map(group => (
@@ -29,7 +29,6 @@ function GroupItem({ group }: { group: MetaballGroup }) {
         class={`layer-group-header ${isSelected ? 'selected' : ''}`}
         onClick={() => { selectedGroupId.value = group.id; selectedLayerId.value = null; }}
       >
-        <ColorDot color={group.color} />
         <span class="layer-group-name">{group.name}</span>
         <span
           class="layer-add-circle"
@@ -50,15 +49,6 @@ function GroupItem({ group }: { group: MetaballGroup }) {
         />
       ))}
     </div>
-  );
-}
-
-function ColorDot({ color }: { color: string }) {
-  return (
-    <div
-      class="layer-group-dot"
-      style={{ background: color, width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0 }}
-    />
   );
 }
 
@@ -84,7 +74,7 @@ function LayerItem({ layerId, name, groupId, canDelete }: {
           onClick={(e) => { e.stopPropagation(); removeCircleFromGroup(groupId, layerId); }}
           title="Remove circle"
         >
-          <Trash width={11} height={11} />
+          <Trash width={12} height={12} strokeWidth={2.2} />
         </button>
       )}
     </div>

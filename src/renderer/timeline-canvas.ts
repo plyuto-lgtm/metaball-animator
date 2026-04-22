@@ -1,4 +1,8 @@
-import { project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx, showEasingCurves } from '../model/store';
+import {
+  project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx,
+  showEasingCurves,
+  selectedMultiKeyframes, selectedMultiSegments, kfKey, segKey, clearMultiSelection,
+} from '../model/store';
 import { scrubTo } from '../model/playback';
 import { evaluateEasing } from '../engine/easing';
 import { pushSnapshot } from '../model/history';
@@ -18,6 +22,14 @@ function bg(a: number): string {
   return resolvedTheme.value === 'light'
     ? `rgba(0,0,0,${a * 0.3})`
     : `rgba(0,0,0,${a})`;
+}
+
+/** Accent-alpha overlay. The same orange alpha reads punchier on a
+ *  dark panel than on a white one, so we boost the alpha in light mode
+ *  so selection/highlight states stay visible instead of washing out. */
+function accent(a: number): string {
+  const adj = resolvedTheme.value === 'light' ? Math.min(1, a * 1.8) : a;
+  return `rgba(255,107,53,${adj})`;
 }
 
 const RULER_HEIGHT = 32;
@@ -51,9 +63,23 @@ export class TimelineCanvasRenderer {
   private didInitialFit = false;
 
   // Interaction modes
-  private mode: 'idle' | 'scrub' | 'drag-kf' | 'drag-seg' = 'idle';
-  private dragKf: { groupId: string; layerId: string; origFrame: number; kfIdx: number } | null = null;
+  private mode: 'idle' | 'scrub' | 'drag-kf' | 'drag-seg' | 'box-select' | 'pending-empty' | 'drag-multi' = 'idle';
+  private dragKf: {
+    groupId: string; layerId: string; origFrame: number; kfIdx: number;
+    wallLeft: number; wallRight: number;
+  } | null = null;
   private dragSeg: { groupId: string; layerId: string; segIdx: number; startFrame: number; endFrame: number; anchorX: number; wallLeft: number; wallRight: number } | null = null;
+  private boxSelect: { startX: number; startY: number; currentX: number; currentY: number; additive: boolean } | null = null;
+  /** Multi-drag state. `targets` is a map layerId → list of {kfIdx, origFrame}
+   *  capturing the original frame of every keyframe that should move together.
+   *  Adjacent-segment shared endpoints are deduped via the Set-building step. */
+  private dragMulti: {
+    anchorX: number;
+    targets: Map<string, { kfIdx: number; origFrame: number }[]>;
+    minDelta: number;
+    maxDelta: number;
+    lastDelta: number;
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -154,9 +180,98 @@ export class TimelineCanvasRenderer {
       return;
     }
 
+    // ── Shift-modified clicks handle multi-selection separately ──
+    // Shift+click on a keyframe/segment toggles it in the multi-select set;
+    // shift+click on empty area starts an additive rubber-band box-select.
+    if (e.shiftKey) {
+      const segHit = this.hitTestSegment(x, y);
+      if (segHit) {
+        const key = segKey(segHit.layerId, segHit.segmentIdx);
+        const s = new Set(selectedMultiSegments.value);
+        if (s.has(key)) s.delete(key); else s.add(key);
+        selectedMultiSegments.value = s;
+        return;
+      }
+      const kfHit = this.hitTestKeyframe(x, y);
+      if (kfHit) {
+        const key = kfKey(kfHit.layerId, kfHit.kfIdx);
+        const s = new Set(selectedMultiKeyframes.value);
+        if (s.has(key)) s.delete(key); else s.add(key);
+        selectedMultiKeyframes.value = s;
+        return;
+      }
+      // Empty area → rubber-band box (additive — keep existing selection)
+      this.mode = 'box-select';
+      this.boxSelect = { startX: x, startY: y, currentX: x, currentY: y, additive: true };
+      this.canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    // ── Multi-drag: if the pointer-down hit a keyframe/segment that is
+    // already part of the multi-select set, drag the whole set together
+    // instead of collapsing to a single-item selection. ──
+    const segHitForMulti = this.hitTestSegment(x, y);
+    const kfHitForMulti = segHitForMulti ? null : this.hitTestKeyframe(x, y);
+    const multiKfs = selectedMultiKeyframes.value;
+    const multiSegs = selectedMultiSegments.value;
+    const hitInMultiKf = kfHitForMulti && multiKfs.has(kfKey(kfHitForMulti.layerId, kfHitForMulti.kfIdx));
+    const hitInMultiSeg = segHitForMulti && multiSegs.has(segKey(segHitForMulti.layerId, segHitForMulti.segmentIdx));
+    if (hitInMultiKf || hitInMultiSeg) {
+      const targets = this.collectMultiDragTargets();
+      if (targets.size > 0) {
+        // Wall-clamp per layer: for every selected keyframe, the effective
+        // left bound is the nearest UNSELECTED keyframe's frame (or 0), and
+        // the right bound is the nearest unselected keyframe's frame (or
+        // duration-1). The tightest of these across all layers wins.
+        // Selected keyframes at the ends where all neighbors are selected
+        // fall through to the project bounds [0, duration-1].
+        const duration = project.value.duration;
+        let minDelta = -Infinity, maxDelta = Infinity;
+        for (const group of project.value.groups) {
+          for (const layer of group.circles) {
+            const layerTargets = targets.get(layer.id);
+            if (!layerTargets) continue;
+            const selIdxSet = new Set(layerTargets.map(t => t.kfIdx));
+            for (const t of layerTargets) {
+              let wallLeft = 0;
+              for (let j = t.kfIdx - 1; j >= 0; j--) {
+                if (!selIdxSet.has(j)) { wallLeft = layer.keyframes[j].frame; break; }
+              }
+              let wallRight = duration - 1;
+              for (let j = t.kfIdx + 1; j < layer.keyframes.length; j++) {
+                if (!selIdxSet.has(j)) { wallRight = layer.keyframes[j].frame; break; }
+              }
+              const lo = wallLeft - t.origFrame;
+              const hi = wallRight - t.origFrame;
+              if (lo > minDelta) minDelta = lo;
+              if (hi < maxDelta) maxDelta = hi;
+            }
+          }
+        }
+        if (!isFinite(minDelta)) minDelta = 0;
+        if (!isFinite(maxDelta)) maxDelta = 0;
+
+        pushSnapshot();
+        this.mode = 'drag-multi';
+        this.dragMulti = {
+          anchorX: x,
+          targets,
+          minDelta,
+          maxDelta,
+          lastDelta: 0,
+        };
+        this.canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+
+    // Plain click (no shift) on anything NOT in the multi-set clears the
+    // multi-selection so users can always "reset" by clicking a single item.
+    clearMultiSelection();
+
     // Segment first — uses 0.3-frame buffer from each diamond end,
     // so clicking on a diamond (frame distance < 0.3) falls through to keyframe hit
-    const segHit = this.hitTestSegment(x, y);
+    const segHit = segHitForMulti;
     if (segHit) {
       selectedGroupId.value = segHit.groupId;
       selectedLayerId.value = segHit.layerId;
@@ -204,7 +319,24 @@ export class TimelineCanvasRenderer {
       selectedSegmentIdx.value = null;
       scrubTo(kfHit.frame);
 
-      // Start drag mode
+      // Start drag mode. Compute walls = neighbor keyframes (or 0 / duration-1
+      // as floor/ceiling). Dragged keyframe can reach a wall exactly but not
+      // pass it; on drop, landing on a neighbor-wall removes that neighbor
+      // (merge). Mirrors the segment-drag behavior.
+      const group = project.value.groups.find(g => g.id === kfHit.groupId);
+      const layer = group?.circles.find(c => c.id === kfHit.layerId);
+      if (!layer) return;
+      let wallLeft = 0;
+      for (let i = kfHit.kfIdx - 1; i >= 0; i--) {
+        wallLeft = layer.keyframes[i].frame;
+        break;
+      }
+      let wallRight = project.value.duration - 1;
+      for (let i = kfHit.kfIdx + 1; i < layer.keyframes.length; i++) {
+        wallRight = layer.keyframes[i].frame;
+        break;
+      }
+
       pushSnapshot();
       this.mode = 'drag-kf';
       this.dragKf = {
@@ -212,36 +344,106 @@ export class TimelineCanvasRenderer {
         layerId: kfHit.layerId,
         origFrame: kfHit.frame,
         kfIdx: kfHit.kfIdx,
+        wallLeft,
+        wallRight,
       };
       this.canvas.setPointerCapture(e.pointerId);
       return;
     }
 
-    // Empty area → scrub
-    selectedSegmentIdx.value = null;
-    this.mode = 'scrub';
-    scrubTo(this.xToFrame(x));
+    // Empty area → pending: click-to-scrub OR drag-to-box-select.
+    // We decide on first meaningful pointer movement in onPointerMove.
+    this.mode = 'pending-empty';
+    this.boxSelect = { startX: x, startY: y, currentX: x, currentY: y, additive: false };
     this.canvas.setPointerCapture(e.pointerId);
   };
 
+  /** Expand the current multi-selection (keyframes + segments) into a flat
+   *  per-layer list of keyframe indices to move together. Segments
+   *  contribute BOTH of their endpoint keyframes, deduped against direct
+   *  keyframe selections so shared endpoints only move once. */
+  private collectMultiDragTargets(): Map<string, { kfIdx: number; origFrame: number }[]> {
+    const pairs = new Map<string, Set<number>>(); // layerId → Set<kfIdx>
+    const addPair = (layerId: string, kfIdx: number) => {
+      let s = pairs.get(layerId);
+      if (!s) { s = new Set(); pairs.set(layerId, s); }
+      s.add(kfIdx);
+    };
+    for (const key of selectedMultiKeyframes.value) {
+      const [layerId, idxStr] = key.split(':');
+      addPair(layerId, parseInt(idxStr, 10));
+    }
+    for (const key of selectedMultiSegments.value) {
+      const [layerId, idxStr] = key.split(':');
+      const segIdx = parseInt(idxStr, 10);
+      addPair(layerId, segIdx);
+      addPair(layerId, segIdx + 1);
+    }
+    // Resolve to real frames via the current project.
+    const out = new Map<string, { kfIdx: number; origFrame: number }[]>();
+    for (const group of project.value.groups) {
+      for (const layer of group.circles) {
+        const s = pairs.get(layer.id);
+        if (!s) continue;
+        const list: { kfIdx: number; origFrame: number }[] = [];
+        for (const kfIdx of s) {
+          const kf = layer.keyframes[kfIdx];
+          if (kf) list.push({ kfIdx, origFrame: kf.frame });
+        }
+        if (list.length) out.set(layer.id, list);
+      }
+    }
+    return out;
+  }
+
   private onPointerMove = (e: PointerEvent): void => {
-    if (this.mode === 'scrub') {
+    if (this.mode === 'pending-empty' && this.boxSelect) {
+      const dx = Math.abs(e.offsetX - this.boxSelect.startX);
+      const dy = Math.abs(e.offsetY - this.boxSelect.startY);
+      if (dx > 4 || dy > 4) {
+        // Promote to a fresh (non-additive) box-select.
+        this.mode = 'box-select';
+        clearMultiSelection();
+        this.boxSelect.currentX = e.offsetX;
+        this.boxSelect.currentY = e.offsetY;
+      }
+    } else if (this.mode === 'scrub') {
       scrubTo(this.xToFrame(e.offsetX));
     } else if (this.mode === 'drag-kf' && this.dragKf) {
       const newFrame = Math.max(0, this.xToFrame(e.offsetX));
       this.moveKeyframe(this.dragKf, newFrame);
     } else if (this.mode === 'drag-seg' && this.dragSeg) {
       this.moveSegment(e.offsetX);
+    } else if (this.mode === 'drag-multi' && this.dragMulti) {
+      this.moveMulti(e.offsetX);
+    } else if (this.mode === 'box-select' && this.boxSelect) {
+      this.boxSelect.currentX = e.offsetX;
+      this.boxSelect.currentY = e.offsetY;
     }
   };
 
-  private onPointerUp = (): void => {
-    if (this.mode === 'drag-seg') {
+  private onPointerUp = (e: PointerEvent): void => {
+    if (this.mode === 'pending-empty') {
+      // No meaningful drag happened → treat as a plain click: clear
+      // selection state and scrub to the clicked frame.
+      clearMultiSelection();
+      selectedSegmentIdx.value = null;
+      selectedLayerId.value = null;
+      scrubTo(this.xToFrame(e.offsetX));
+    } else if (this.mode === 'drag-seg') {
       this.finalizeSegmentDrag();
+    } else if (this.mode === 'drag-kf') {
+      this.finalizeKeyframeDrag();
+    } else if (this.mode === 'drag-multi') {
+      this.finalizeMultiDrag();
+    } else if (this.mode === 'box-select') {
+      this.finalizeBoxSelect();
     }
     this.mode = 'idle';
     this.dragKf = null;
     this.dragSeg = null;
+    this.dragMulti = null;
+    this.boxSelect = null;
   };
 
   private onWheel = (e: WheelEvent): void => {
@@ -266,12 +468,14 @@ export class TimelineCanvasRenderer {
   // ─── Keyframe Dragging ───
 
   private moveKeyframe(
-    drag: { groupId: string; layerId: string; kfIdx: number },
+    drag: { groupId: string; layerId: string; kfIdx: number; wallLeft: number; wallRight: number },
     newFrame: number
   ): void {
     const p = project.value;
-    const duration = p.duration;
-    const clampedFrame = Math.max(0, Math.min(duration - 1, newFrame));
+    // Clamp within the neighbor walls. Equal-frame with a wall is allowed —
+    // that's the "landed on neighbor" state that finalizeKeyframeDrag will
+    // resolve into a merge on drop.
+    const clampedFrame = Math.max(drag.wallLeft, Math.min(drag.wallRight, newFrame));
 
     project.value = {
       ...p,
@@ -279,17 +483,12 @@ export class TimelineCanvasRenderer {
         if (g.id !== drag.groupId) return g;
         const patchLayer = (l: CircleLayer): CircleLayer => {
           if (l.id !== drag.layerId) return l;
-          // Check no other keyframe at this frame
-          const hasConflict = l.keyframes.some((k, i) => i !== drag.kfIdx && k.frame === clampedFrame);
-          if (hasConflict) return l;
-
+          // No sort needed — walls guarantee the dragged keyframe stays
+          // between its neighbors, so relative order is preserved and
+          // drag.kfIdx remains valid throughout the drag.
           const kfs = l.keyframes.map((k, i) =>
             i === drag.kfIdx ? { ...k, frame: clampedFrame } : k
           );
-          kfs.sort((a, b) => a.frame - b.frame);
-          // Update kfIdx after sort
-          const newIdx = kfs.findIndex(k => k.frame === clampedFrame);
-          if (newIdx >= 0) drag.kfIdx = newIdx;
           return { ...l, keyframes: kfs };
         };
         return { ...g, circles: g.circles.map(c => patchLayer(c)) };
@@ -298,6 +497,47 @@ export class TimelineCanvasRenderer {
 
     // Move playhead to follow the dragged keyframe
     scrubTo(clampedFrame);
+  }
+
+  /** On drop: if the dragged keyframe landed exactly on a neighbor (wall),
+   *  remove that neighbor — same merge behavior as segment drag. */
+  private finalizeKeyframeDrag(): void {
+    const drag = this.dragKf;
+    if (!drag) return;
+
+    const p = project.value;
+    const group = p.groups.find(g => g.id === drag.groupId);
+    const layer = group?.circles.find(c => c.id === drag.layerId);
+    if (!layer) return;
+    const currentKf = layer.keyframes[drag.kfIdx];
+    if (!currentKf) return;
+    const currentFrame = currentKf.frame;
+
+    // Only merge against a real neighbor keyframe (wall > 0 means there was
+    // a prev keyframe; wall < duration-1 means there was a next keyframe).
+    const onLeftWall = currentFrame === drag.wallLeft && drag.wallLeft > 0;
+    const onRightWall = currentFrame === drag.wallRight && drag.wallRight < p.duration - 1;
+    if (!onLeftWall && !onRightWall) return;
+
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => {
+        if (g.id !== drag.groupId) return g;
+        return {
+          ...g,
+          circles: g.circles.map(l => {
+            if (l.id !== drag.layerId) return l;
+            const kfs = l.keyframes.filter((k, i) => {
+              // Drop the neighbor-at-wall that was overridden by the dragged keyframe
+              if (onLeftWall && i !== drag.kfIdx && k.frame === drag.wallLeft) return false;
+              if (onRightWall && i !== drag.kfIdx && k.frame === drag.wallRight) return false;
+              return true;
+            });
+            return { ...l, keyframes: kfs };
+          }),
+        };
+      }),
+    };
   }
 
   // ─── Segment Dragging ───
@@ -368,6 +608,187 @@ export class TimelineCanvasRenderer {
         };
       }),
     };
+  }
+
+  // ─── Multi Drag ───
+
+  /** Translate every keyframe in the multi-set by the same frame delta,
+   *  clamped so no keyframe escapes [0, duration-1]. Segments' endpoint
+   *  keyframes are included via collectMultiDragTargets(), so segments and
+   *  keyframes move together naturally. */
+  private moveMulti(mouseX: number): void {
+    const m = this.dragMulti!;
+    const rawDelta = Math.round((mouseX - m.anchorX) / this.ppf);
+    const delta = Math.max(m.minDelta, Math.min(m.maxDelta, rawDelta));
+    if (delta === m.lastDelta) return;
+    m.lastDelta = delta;
+
+    const p = project.value;
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => ({
+        ...g,
+        circles: g.circles.map(l => {
+          const targets = m.targets.get(l.id);
+          if (!targets) return l;
+          const byIdx = new Map(targets.map(t => [t.kfIdx, t.origFrame]));
+          const kfs = l.keyframes.map((k, i) => {
+            const orig = byIdx.get(i);
+            return orig === undefined ? k : { ...k, frame: orig + delta };
+          });
+          return { ...l, keyframes: kfs };
+        }),
+      })),
+    };
+  }
+
+  /** After a multi-drag: remap the multi-selection Sets to the keyframes'
+   *  new positions (after any re-sort / de-dupe), and collapse duplicate
+   *  frames per layer by dropping one of each colliding pair. */
+  private finalizeMultiDrag(): void {
+    // Dedupe identical-frame keyframes per layer (keeps first occurrence).
+    // Rebuild multi-select index references too: after mutation, old kfIdx
+    // may refer to a different keyframe. We identify "selected" keyframes
+    // by matching {layerId, newFrame} pairs before and after.
+    const m = this.dragMulti;
+    if (!m) return;
+
+    const p = project.value;
+    // Build the expected "selected frames per layer" + selected kfIdx set.
+    // We need the index set so we keep the SELECTED kf on a collision and
+    // drop the unselected neighbor (merge), not the other way around.
+    const selectedFramesByLayer = new Map<string, Set<number>>();
+    const selectedIdxByLayer = new Map<string, Set<number>>();
+    for (const [layerId, targets] of m.targets) {
+      const fset = new Set<number>();
+      const iset = new Set<number>();
+      for (const t of targets) {
+        fset.add(t.origFrame + m.lastDelta);
+        iset.add(t.kfIdx);
+      }
+      selectedFramesByLayer.set(layerId, fset);
+      selectedIdxByLayer.set(layerId, iset);
+    }
+
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => ({
+        ...g,
+        circles: g.circles.map(l => {
+          const selFrames = selectedFramesByLayer.get(l.id);
+          const selIdx = selectedIdxByLayer.get(l.id);
+          if (!selFrames || !selIdx) return l;
+          // Keep every selected keyframe; drop any unselected keyframe that
+          // now sits on the same frame as a selected one (drag-n-stop-n-merge).
+          const kept = l.keyframes.filter((k, i) => {
+            if (selIdx.has(i)) return true;
+            return !selFrames.has(k.frame);
+          });
+          kept.sort((a, b) => a.frame - b.frame);
+          return { ...l, keyframes: kept };
+        }),
+      })),
+    };
+
+    // Rebuild the multi-keyframe set from the post-move state, so
+    // subsequent drags operate on the keyframes that actually moved.
+    const newKfSet = new Set<string>();
+    for (const group of project.value.groups) {
+      for (const layer of group.circles) {
+        const selFrames = selectedFramesByLayer.get(layer.id);
+        if (!selFrames) continue;
+        layer.keyframes.forEach((k, i) => {
+          if (selFrames.has(k.frame)) newKfSet.add(kfKey(layer.id, i));
+        });
+      }
+    }
+    // If we were dragging via a segment selection, we also need to
+    // rebuild segment keys from consecutive selected keyframes.
+    const newSegSet = new Set<string>();
+    for (const key of selectedMultiSegments.value) {
+      // We preserve segments by rebuilding from the selected-frame set.
+      // A segment survives iff both its endpoint frames are still selected
+      // and consecutive in the layer after the move.
+      const [layerId] = key.split(':');
+      const selFrames = selectedFramesByLayer.get(layerId);
+      if (!selFrames) continue;
+      for (const group of project.value.groups) {
+        const layer = group.circles.find(c => c.id === layerId);
+        if (!layer) continue;
+        for (let i = 0; i < layer.keyframes.length - 1; i++) {
+          if (selFrames.has(layer.keyframes[i].frame) &&
+              selFrames.has(layer.keyframes[i + 1].frame)) {
+            newSegSet.add(segKey(layerId, i));
+          }
+        }
+        break;
+      }
+    }
+    selectedMultiKeyframes.value = newKfSet;
+    if (selectedMultiSegments.value.size) selectedMultiSegments.value = newSegSet;
+  }
+
+  // ─── Box Select ───
+
+  /** Walk every track the same way render() does and add any keyframes /
+   *  segments whose bounds intersect the drag-box rect to the multi-select
+   *  sets. Shift-initiated, so we ADD to the existing sets rather than
+   *  replace them. */
+  private finalizeBoxSelect(): void {
+    const box = this.boxSelect;
+    if (!box) return;
+
+    const left = Math.min(box.startX, box.currentX);
+    const right = Math.max(box.startX, box.currentX);
+    const top = Math.min(box.startY, box.currentY);
+    const bottom = Math.max(box.startY, box.currentY);
+
+    // Shift+click with no real drag is ambiguous — fall through to do nothing
+    // so we don't accidentally over-select when the user meant to miss.
+    if (right - left < 3 && bottom - top < 3) return;
+
+    const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
+    let trackY = RULER_HEIGHT;
+
+    // Additive (shift-drag) preserves the existing selection; plain drag
+    // starts from an empty set so the visible rubber-band represents the
+    // full resulting selection.
+    const kfs = box.additive ? new Set(selectedMultiKeyframes.value) : new Set<string>();
+    const segs = box.additive ? new Set(selectedMultiSegments.value) : new Set<string>();
+
+    for (const group of project.value.groups) {
+      trackY += GROUP_HEADER_HEIGHT;
+      for (const layer of group.circles) {
+        const rowTop = trackY;
+        const rowBottom = trackY + trackH;
+        const vOverlap = !(bottom < rowTop || top > rowBottom);
+        if (vOverlap) {
+          // Collect which keyframes fall inside the box first, then derive
+          // segments from *pairs* of adjacent selected keyframes. Grabbing
+          // only one end of a segment no longer pulls the segment in.
+          const layerKfIdx = new Set<number>();
+          for (let ki = 0; ki < layer.keyframes.length; ki++) {
+            const kfx = this.frameToX(layer.keyframes[ki].frame);
+            if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
+              kfs.add(kfKey(layer.id, ki));
+              layerKfIdx.add(ki);
+            }
+          }
+          for (let si = 0; si < layer.keyframes.length - 1; si++) {
+            if (!layerKfIdx.has(si) || !layerKfIdx.has(si + 1)) continue;
+            const kf = layer.keyframes[si];
+            const nextKf = layer.keyframes[si + 1];
+            // Match the render-side skip so "no-transition" spans don't pick up
+            if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
+            segs.add(segKey(layer.id, si));
+          }
+        }
+        trackY += trackH;
+      }
+    }
+
+    selectedMultiKeyframes.value = kfs;
+    selectedMultiSegments.value = segs;
   }
 
   // ─── Hit Testing ───
@@ -448,6 +869,10 @@ export class TimelineCanvasRenderer {
     const selGroup = selectedGroupId.value;
     const selLayer = selectedLayerId.value;
     const selSegment = selectedSegmentIdx.value;
+    // When a multi-selection is active, the "selected layer" orange tint is
+    // suppressed so unselected items fade to the gray inactive tone — only
+    // items actually in the multi-set render as selected.
+    const multiActive = selectedMultiKeyframes.value.size > 0 || selectedMultiSegments.value.size > 0;
 
     // ─── Ruler ───
     ctx.fillStyle = fg(0.02);
@@ -484,6 +909,60 @@ export class TimelineCanvasRenderer {
     }
     ctx.beginPath(); ctx.moveTo(0, RULER_HEIGHT); ctx.lineTo(W, RULER_HEIGHT);
     ctx.strokeStyle = fg(0.06); ctx.lineWidth = 1; ctx.stroke();
+
+    // ─── Selection range bar (on the ruler) ───
+    // Spans from the min to the max frame of whatever is currently selected:
+    //   • multi-select keyframes + segments (union of endpoint frames)
+    //   • single selected segment
+    //   • single selected keyframe (degenerate → 1-frame-wide bar)
+    // Drawn as a 2px orange bar at the bottom edge of the ruler so it reads
+    // as a "selection range" marker under the tick row.
+    {
+      let minF = Infinity, maxF = -Infinity;
+      const consider = (f: number) => {
+        if (f < minF) minF = f;
+        if (f > maxF) maxF = f;
+      };
+      if (selectedMultiKeyframes.value.size || selectedMultiSegments.value.size) {
+        for (const key of selectedMultiKeyframes.value) {
+          const [lid, idxStr] = key.split(':');
+          const idx = parseInt(idxStr, 10);
+          for (const g of groups) {
+            const l = g.circles.find(c => c.id === lid);
+            if (l && l.keyframes[idx]) { consider(l.keyframes[idx].frame); break; }
+          }
+        }
+        for (const key of selectedMultiSegments.value) {
+          const [lid, idxStr] = key.split(':');
+          const idx = parseInt(idxStr, 10);
+          for (const g of groups) {
+            const l = g.circles.find(c => c.id === lid);
+            if (l && l.keyframes[idx] && l.keyframes[idx + 1]) {
+              consider(l.keyframes[idx].frame);
+              consider(l.keyframes[idx + 1].frame);
+              break;
+            }
+          }
+        }
+      } else if (selLayer && selSegment !== null) {
+        // Single segment selection (from plain click)
+        for (const g of groups) {
+          const l = g.circles.find(c => c.id === selLayer);
+          if (l && l.keyframes[selSegment] && l.keyframes[selSegment + 1]) {
+            consider(l.keyframes[selSegment].frame);
+            consider(l.keyframes[selSegment + 1].frame);
+            break;
+          }
+        }
+      }
+      if (isFinite(minF) && isFinite(maxF)) {
+        const xL = this.frameToX(minF);
+        const xR = this.frameToX(maxF);
+        const barW = Math.max(2, xR - xL);
+        ctx.fillStyle = '#ff6b35';
+        ctx.fillRect(xL, RULER_HEIGHT - 2, barW, 2);
+      }
+    }
 
     ctx.textAlign = 'left'; // reset after ruler
 
@@ -532,13 +1011,8 @@ export class TimelineCanvasRenderer {
       const isGroupSel = selGroup === group.id;
 
       // Group header row
-      ctx.fillStyle = isGroupSel ? 'rgba(255,107,53,0.06)' : fg(0.02);
+      ctx.fillStyle = isGroupSel ? accent(0.06) : fg(0.02);
       ctx.fillRect(0, trackY, W, GROUP_HEADER_HEIGHT);
-      // Color accent bar
-      ctx.fillStyle = group.color;
-      ctx.globalAlpha = 0.6;
-      ctx.fillRect(0, trackY, 3, GROUP_HEADER_HEIGHT);
-      ctx.globalAlpha = 1;
       // Bottom border
       ctx.beginPath(); ctx.moveTo(0, trackY + GROUP_HEADER_HEIGHT);
       ctx.lineTo(W, trackY + GROUP_HEADER_HEIGHT);
@@ -553,7 +1027,7 @@ export class TimelineCanvasRenderer {
 
         // Track bg
         if (isLayerSel) {
-          ctx.fillStyle = 'rgba(255,107,53,0.04)';
+          ctx.fillStyle = accent(0.04);
           ctx.fillRect(0, trackY, W, trackH);
         }
 
@@ -575,16 +1049,20 @@ export class TimelineCanvasRenderer {
           const segW = x2 - x1;
           if (x2 < 0 || x1 > W) continue;
 
-          const isSegSel = isLayerSel && selSegment === i;
+          const isSegMultiSel = selectedMultiSegments.value.has(segKey(layer.id, i));
+          // While a multi-selection is active, only multi-selected segments
+          // read as selected — the layer's "currently-selected segment"
+          // orange is suppressed so everything else dims to gray.
+          const isSegSel = multiActive ? isSegMultiSel : ((isLayerSel && selSegment === i) || isSegMultiSel);
           const tooNarrow = segW < DIAMOND_SIZE * 2;
 
           // Segment highlight
           if (isSegSel && !tooNarrow) {
-            ctx.fillStyle = 'rgba(255,107,53,0.08)';
+            ctx.fillStyle = accent(0.08);
             const r = 3;
             this.roundRect(ctx, x1 + 1, trackY + 3, segW - 2, trackH - 6, r);
             ctx.fill();
-            ctx.strokeStyle = 'rgba(255,107,53,0.25)';
+            ctx.strokeStyle = accent(0.25);
             ctx.lineWidth = 1;
             this.roundRect(ctx, x1 + 1, trackY + 3, segW - 2, trackH - 6, r);
             ctx.stroke();
@@ -634,7 +1112,8 @@ export class TimelineCanvasRenderer {
                 if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
               }
               ctx.strokeStyle = color;
-              ctx.globalAlpha = isSegSel ? 0.8 : isLayerSel ? 0.4 : 0.15;
+              const useLayerAccentCurve = isLayerSel && !multiActive;
+              ctx.globalAlpha = isSegSel ? 0.8 : useLayerAccentCurve ? 0.4 : 0.15;
               ctx.lineWidth = isSegSel ? 2 : 1.5;
               ctx.stroke();
               ctx.globalAlpha = 1;
@@ -659,11 +1138,21 @@ export class TimelineCanvasRenderer {
           } else {
             // Straight line between keyframes
             const midY = trackY + trackH / 2;
+            // Dimmer unselected tone on light so the segment doesn't read
+            // as heavier than the text around it. #6b6b6b on white is a
+            // 42% gray — too strong against the panel fill.
+            const dimLine = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
+            // Layer-orange tint is suppressed while a multi-selection is
+            // active so only the actual multi-set keeps the accent color.
+            const useLayerAccent = isLayerSel && !multiActive;
             ctx.beginPath();
             ctx.moveTo(x1, midY);
             ctx.lineTo(x2, midY);
-            ctx.strokeStyle = isSegSel ? '#ff6b35' : isLayerSel ? '#ff6b35' : '#6b6b6b';
-            ctx.globalAlpha = isSegSel ? 0.6 : isLayerSel ? 0.3 : 1;
+            ctx.strokeStyle = isSegSel ? '#ff6b35' : useLayerAccent ? '#ff6b35' : dimLine;
+            // Selected segment: full accent. Selected layer (non-segment):
+            // clearly orange — the previous 0.3 alpha washed out to gray
+            // on the white panel, making selection unreadable.
+            ctx.globalAlpha = isSegSel ? 1 : useLayerAccent ? 0.75 : 1;
             ctx.lineWidth = isSegSel ? 2.5 : 2;
             ctx.stroke();
             ctx.globalAlpha = 1;
@@ -678,7 +1167,12 @@ export class TimelineCanvasRenderer {
 
           const isOnPlayhead = kf.frame === frame;
           const isDraggingThis = this.mode === 'drag-kf' && this.dragKf?.layerId === layer.id && this.dragKf?.kfIdx === ki;
-          const size = (isLayerSel ? DIAMOND_SIZE + 1 : DIAMOND_SIZE) + (isDraggingThis ? 2 : 0);
+          const isKfMultiSel = selectedMultiKeyframes.value.has(kfKey(layer.id, ki));
+          // While a multi-selection is active, only multi-selected diamonds
+          // keep the accent color. Otherwise the whole selected layer stays
+          // orange (existing single-select behavior).
+          const isKfHighlighted = multiActive ? isKfMultiSel : (isLayerSel || isKfMultiSel);
+          const size = (isKfHighlighted ? DIAMOND_SIZE + 1 : DIAMOND_SIZE) + (isDraggingThis ? 2 : 0);
 
           // Glow
           if (isLayerSel && isOnPlayhead) {
@@ -689,17 +1183,24 @@ export class TimelineCanvasRenderer {
             ctx.globalAlpha = 1; ctx.restore();
           }
 
-          // Diamond
+          // Diamond — dim tone flips per theme to avoid a too-dark mark
+          // against the white panel in light mode.
+          const dimDiamond = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
           ctx.save();
           ctx.translate(x, cy); ctx.rotate(Math.PI / 4);
-          ctx.fillStyle = isLayerSel ? '#ff6b35' : '#6b6b6b';
-          ctx.globalAlpha = (isLayerSel && isOnPlayhead) ? 1 : isLayerSel ? 0.8 : 1;
-          ctx.fillRect(-size / 2, -size / 2, size, size);
-          // Border
-          ctx.strokeStyle = isLayerSel ? fg(0.5) : fg(0.15);
-          ctx.lineWidth = (isOnPlayhead && isLayerSel) ? 1.5 : 0.5;
+          ctx.fillStyle = isKfHighlighted ? '#ff6b35' : dimDiamond;
           ctx.globalAlpha = 1;
-          ctx.strokeRect(-size / 2, -size / 2, size, size);
+          ctx.fillRect(-size / 2, -size / 2, size, size);
+          // Border — in light mode the black outline on the active
+          // (orange) diamond reads as noisy clutter, so skip it there;
+          // the accent fill already stands out against the panel.
+          const light = resolvedTheme.value === 'light';
+          if (!(isKfHighlighted && light)) {
+            ctx.strokeStyle = isKfHighlighted ? fg(0.5) : fg(0.15);
+            ctx.lineWidth = (isOnPlayhead && isLayerSel) ? 1.5 : 0.5;
+            ctx.globalAlpha = 1;
+            ctx.strokeRect(-size / 2, -size / 2, size, size);
+          }
           ctx.restore();
         }
 
@@ -714,11 +1215,27 @@ export class TimelineCanvasRenderer {
       ctx.strokeStyle = '#ff6b35'; ctx.lineWidth = 2; ctx.stroke();
 
       ctx.beginPath(); ctx.moveTo(phX, RULER_HEIGHT); ctx.lineTo(phX, H);
-      ctx.strokeStyle = 'rgba(255,107,53,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = accent(0.3); ctx.lineWidth = 1; ctx.stroke();
 
       ctx.beginPath();
       ctx.moveTo(phX - 6, 0); ctx.lineTo(phX + 6, 0); ctx.lineTo(phX, 8);
       ctx.closePath(); ctx.fillStyle = '#ff6b35'; ctx.fill();
+    }
+
+    // ─── Box select overlay ───
+    if (this.boxSelect) {
+      const { startX, startY, currentX, currentY } = this.boxSelect;
+      const bx = Math.min(startX, currentX);
+      const by = Math.min(startY, currentY);
+      const bw = Math.abs(currentX - startX);
+      const bh = Math.abs(currentY - startY);
+      ctx.fillStyle = accent(0.08);
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = accent(0.5);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw, bh);
+      ctx.setLineDash([]);
     }
   }
 

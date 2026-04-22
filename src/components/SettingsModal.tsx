@@ -82,17 +82,26 @@ export function SettingsModal({ onClose }: Props) {
 }
 
 function AppearanceSection() {
-  const choice = themeChoice.value;
-
   return (
     <div>
       <SectionHeading title="Appearance" />
       <SubLabel label="Color mode" />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-        <ThemeCard variant="light"  label="Light" selected={choice === 'light'} onSelect={() => setTheme('light')} />
-        <ThemeCard variant="auto"   label="Auto"  selected={choice === 'auto'}  onSelect={() => setTheme('auto')} />
-        <ThemeCard variant="dark"   label="Dark"  selected={choice === 'dark'}  onSelect={() => setTheme('dark')} />
-      </div>
+      <AppearanceGrid onSelect={() => {}} />
+    </div>
+  );
+}
+
+/** The 3-card Light / Auto / Dark picker — shared between the modal
+ *  and the toolbar dropdown. Caller can pass `onSelect` to react to a
+ *  click (e.g. close the dropdown). */
+export function AppearanceGrid({ onSelect }: { onSelect?: () => void }) {
+  const choice = themeChoice.value;
+  const pick = (t: ThemeChoice) => () => { setTheme(t); onSelect?.(); };
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+      <ThemeCard variant="light"  label="Light" selected={choice === 'light'} onSelect={pick('light')} />
+      <ThemeCard variant="auto"   label="Auto"  selected={choice === 'auto'}  onSelect={pick('auto')} />
+      <ThemeCard variant="dark"   label="Dark"  selected={choice === 'dark'}  onSelect={pick('dark')} />
     </div>
   );
 }

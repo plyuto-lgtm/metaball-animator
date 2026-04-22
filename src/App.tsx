@@ -5,8 +5,9 @@ import { Timeline } from './components/Timeline';
 import { RightSidebar } from './components/RightSidebar';
 import { ExportModal } from './components/ExportModal';
 import { useEffect } from 'preact/hooks';
-import { togglePlayback, stepForward, stepBackward, goToStart, goToEnd } from './model/playback';
+import { togglePlayback, stepForward, stepBackward, goToStart, goToEnd, scrubTo } from './model/playback';
 import { undo, redo } from './model/history';
+import { selectedLayerId, currentFrame, nudgeSelectedCircle } from './model/store';
 
 export function App() {
   const [showExport, setShowExport] = useState(false);
@@ -28,13 +29,36 @@ export function App() {
           togglePlayback();
           break;
         case 'ArrowRight':
-          e.preventDefault();
-          stepForward();
-          break;
         case 'ArrowLeft':
-          e.preventDefault();
-          stepBackward();
+        case 'ArrowUp':
+        case 'ArrowDown': {
+          // When a circle layer is selected, arrows nudge it on the canvas
+          // (1px, or 10px with Shift). Otherwise fall back to scrubbing the
+          // playhead with Left/Right.
+          const step = e.shiftKey ? 10 : 1;
+          let dx = 0, dy = 0;
+          if (e.code === 'ArrowRight') dx = step;
+          else if (e.code === 'ArrowLeft') dx = -step;
+          else if (e.code === 'ArrowDown') dy = step;
+          else if (e.code === 'ArrowUp') dy = -step;
+
+          if (selectedLayerId.value && nudgeSelectedCircle(dx, dy)) {
+            e.preventDefault();
+            break;
+          }
+
+          // No circle selected → only Left/Right affect the playhead
+          if (e.code === 'ArrowRight') {
+            e.preventDefault();
+            if (e.shiftKey) scrubTo(currentFrame.value + step);
+            else stepForward();
+          } else if (e.code === 'ArrowLeft') {
+            e.preventDefault();
+            if (e.shiftKey) scrubTo(currentFrame.value - step);
+            else stepBackward();
+          }
           break;
+        }
         case 'Home':
           e.preventDefault();
           goToStart();

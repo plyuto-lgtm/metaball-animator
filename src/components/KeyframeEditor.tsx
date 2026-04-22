@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
@@ -28,6 +28,49 @@ export function KeyframeEditor() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+
+      // Multi-select delete takes priority: wipe every keyframe in the
+      // multi-set (and both endpoints of every multi-selected segment).
+      const multiKfs = selectedMultiKeyframes.value;
+      const multiSegs = selectedMultiSegments.value;
+      if (multiKfs.size > 0 || multiSegs.size > 0) {
+        e.preventDefault();
+        // Build "which kfIdx to drop" set per layer.
+        const drops = new Map<string, Set<number>>();
+        const add = (layerId: string, idx: number) => {
+          let s = drops.get(layerId);
+          if (!s) { s = new Set(); drops.set(layerId, s); }
+          s.add(idx);
+        };
+        for (const key of multiKfs) {
+          const [lid, idxStr] = key.split(':');
+          add(lid, parseInt(idxStr, 10));
+        }
+        for (const key of multiSegs) {
+          const [lid, idxStr] = key.split(':');
+          const segIdx = parseInt(idxStr, 10);
+          add(lid, segIdx);
+          add(lid, segIdx + 1);
+        }
+
+        const p = project.value;
+        project.value = {
+          ...p,
+          groups: p.groups.map(g => ({
+            ...g,
+            circles: g.circles.map(l => {
+              const s = drops.get(l.id);
+              if (!s) return l;
+              // Always keep at least one keyframe so the layer survives.
+              const kept = l.keyframes.filter((_, i) => !s.has(i));
+              if (kept.length === 0) return { ...l, keyframes: [l.keyframes[0]] };
+              return { ...l, keyframes: kept };
+            }),
+          })),
+        };
+        clearMultiSelection();
+        return;
+      }
 
       if (!layer) {
         e.preventDefault();
@@ -107,7 +150,7 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
           Group
         </span>
         <UIButton size="sm" variant="ghost" icon onClick={() => removeGroup(group.id)} title="Delete group">
-          <Trash width={12} height={12} />
+          <Trash width={12} height={12} strokeWidth={2.2} />
         </UIButton>
       </div>
 
@@ -160,8 +203,8 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
           {layer.name}
         </div>
         <span style={{
-          fontSize: 'var(--fs-xs)', color: 'var(--handle)',
-          background: 'color-mix(in srgb, var(--handle) 15%, transparent)',
+          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
+          background: 'var(--fg-a-06)',
           padding: '1px 5px', borderRadius: '2px',
           textTransform: 'uppercase', letterSpacing: '0.5px',
         }}>
@@ -337,7 +380,7 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
 
   return (
     <div
-      style={{ borderTop: '1px solid var(--border)', paddingTop: '8px', marginTop: '4px' }}
+      style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', marginTop: '4px' }}
       onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
       onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
     >
@@ -404,7 +447,7 @@ function RelationRow({ name, connected, groupColor, onClick, onHoverIn, onHoverO
         display: 'flex', alignItems: 'center', gap: '8px',
         height: '24px', padding: '0 6px 0 0',
         fontSize: 'var(--fs-sm)',
-        color: connected ? 'var(--text-bright)' : 'var(--text-dim)',
+        color: connected ? 'var(--accent)' : 'var(--text-dim)',
         fontWeight: connected ? 500 : 400,
         background: hover ? 'var(--fg-a-06)' : connected ? 'var(--fg-a-02)' : 'transparent',
         border: 'none', borderRadius: '3px', cursor: 'pointer',
@@ -413,24 +456,15 @@ function RelationRow({ name, connected, groupColor, onClick, onHoverIn, onHoverO
         transition: 'background 0.12s, color 0.12s',
       }}
     >
-      {/* Leading edge bar: full group color when connected, faint when not */}
-      <span
-        aria-hidden
-        style={{
-          width: '3px', height: '14px', borderRadius: '2px',
-          background: connected ? groupColor : 'var(--fg-a-15)',
-          flexShrink: 0,
-          marginLeft: '4px',
-        }}
-      />
-      {/* Bullet: filled group color when connected, hollow ring when not */}
+      {/* Bullet: filled accent when connected, hollow ring when not */}
       <span
         aria-hidden
         style={{
           width: '8px', height: '8px', borderRadius: '50%',
-          background: connected ? groupColor : 'transparent',
+          background: connected ? 'var(--accent)' : 'transparent',
           boxShadow: connected ? 'none' : 'inset 0 0 0 1.5px var(--fg-a-25)',
           flexShrink: 0,
+          marginLeft: '8px',
         }}
       />
       <span style={{ flex: 1 }}>{name}</span>

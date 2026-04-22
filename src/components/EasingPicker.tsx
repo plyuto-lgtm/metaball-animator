@@ -4,6 +4,28 @@ import { evaluateEasing } from '../engine/easing';
 import { DEFAULT_SPRING } from '../engine/easing';
 import { NavArrowDown } from 'iconoir-react';
 import { UIButton, UISlider, getDropdownPosition } from './UI';
+import { resolvedTheme } from '../model/theme';
+
+/** Foreground-alpha helper — flips polarity per theme so the grid, axes,
+ *  and endpoint dots stay visible on both light and dark backgrounds. */
+function fg(a: number): string {
+  return resolvedTheme.value === 'light'
+    ? `rgba(0,0,0,${a})`
+    : `rgba(255,255,255,${a})`;
+}
+
+/** Bezier control-handle colours. Unified across every easing editor
+ *  (settings dropdown + keyframe picker) to "black" in light mode (and
+ *  the equivalent high-contrast near-white in dark) so handles read
+ *  identically in every place they appear. */
+function handleColor(): string {
+  return resolvedTheme.value === 'light' ? '#141416' : '#e8e4de';
+}
+function handleColorA(a: number): string {
+  return resolvedTheme.value === 'light'
+    ? `rgba(20,20,22,${a})`
+    : `rgba(232,228,222,${a})`;
+}
 
 interface Props {
   value: EasingConfig;
@@ -115,7 +137,7 @@ function EasingPreview({ config }: { config: EasingConfig }) {
     ctx.clearRect(0, 0, w, h);
 
     // Grid lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.strokeStyle = fg(0.06);
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const x = pad + (plotW * i / 4);
@@ -128,7 +150,7 @@ function EasingPreview({ config }: { config: EasingConfig }) {
     ctx.beginPath();
     ctx.moveTo(pad, pad + plotH);
     ctx.lineTo(pad + plotW, pad);
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = fg(0.10);
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.stroke();
@@ -155,10 +177,10 @@ function EasingPreview({ config }: { config: EasingConfig }) {
     for (const [x, y] of [[pad, startY], [pad + plotW, endY]]) {
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillStyle = fg(0.35);
       ctx.fill();
     }
-  }, [config]);
+  }, [config, resolvedTheme.value]);
 
   return (
     <canvas
@@ -166,7 +188,7 @@ function EasingPreview({ config }: { config: EasingConfig }) {
       style={{
         width: '100%', height: '96px',
         borderRadius: '4px',
-        background: 'rgba(255,255,255,0.02)',
+        background: 'var(--fg-a-02)',
         border: '1px solid var(--border)',
         display: 'block',
         boxSizing: 'border-box',
@@ -204,7 +226,7 @@ function SpringEditor({ spring, onChange }: {
   );
 }
 
-function BezierEditor({ bezier, onChange }: {
+export function BezierEditor({ bezier, onChange }: {
   bezier: [number, number, number, number];
   onChange: (b: [number, number, number, number]) => void;
 }) {
@@ -249,7 +271,7 @@ function BezierEditor({ bezier, onChange }: {
     ctx.clearRect(0, 0, W, H);
 
     // Grid
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.strokeStyle = fg(0.06);
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const x = PAD + ((W - PAD * 2) * i / 4);
@@ -267,7 +289,7 @@ function BezierEditor({ bezier, onChange }: {
     ctx.beginPath();
     ctx.moveTo(p0.cx, p0.cy); ctx.lineTo(p1.cx, p1.cy);
     ctx.moveTo(p3.cx, p3.cy); ctx.lineTo(p2.cx, p2.cy);
-    ctx.strokeStyle = 'rgba(78,205,196,0.3)';
+    ctx.strokeStyle = handleColorA(resolvedTheme.value === 'light' ? 0.25 : 0.35);
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -283,7 +305,7 @@ function BezierEditor({ bezier, onChange }: {
     for (const p of [p1, p2]) {
       ctx.beginPath();
       ctx.arc(p.cx, p.cy, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#4ecdc4';
+      ctx.fillStyle = handleColor();
       ctx.fill();
     }
 
@@ -291,10 +313,10 @@ function BezierEditor({ bezier, onChange }: {
     for (const p of [p0, p3]) {
       ctx.beginPath();
       ctx.arc(p.cx, p.cy, 3, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillStyle = fg(0.35);
       ctx.fill();
     }
-  }, [bezier]);
+  }, [bezier, resolvedTheme.value]);
 
   const onPointerDown = (e: PointerEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -341,7 +363,7 @@ function BezierEditor({ bezier, onChange }: {
         style={{
           width: '100%', height: '96px',
           borderRadius: '4px',
-          background: 'rgba(255,255,255,0.02)',
+          background: 'var(--fg-a-02)',
           border: '1px solid var(--border)',
           cursor: 'pointer',
           display: 'block',

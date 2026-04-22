@@ -163,7 +163,7 @@ export const DEFAULT_RELATION: CircleRelation = { targets: [] };
 
 const GROUP_COLORS = [
   '#e8e4de', '#4ecdc4', '#ff6b35', '#ffe66d',
-  '#c792ea', '#82aaff', '#c3e88d', '#89ddff',
+  '#c792ea', '#82aaff', '#c3e88d', '#89ddff', '#e2eb35',
 ];
 
 let colorIdx = 0;

@@ -55,7 +55,7 @@
 
 /* ── Light theme ── */
 [data-theme="light"] {
-  --bg: #f6f5f2;
+  --bg: #FBFAF7;
   --bg-panel: #ffffff;
   --bg-panel-glass: rgba(255, 255, 255, 0.82);
   --bg-track: #ecebe6;
@@ -81,9 +81,9 @@
   --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.12);
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
 
-  --danger: #c53030;
-  --danger-dim: rgba(197,48,48,0.10);
-  --danger-border: rgba(197,48,48,0.35);
+  --danger: #ef4444;
+  --danger-dim: rgba(239,68,68,0.12);
+  --danger-border: rgba(239,68,68,0.40);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -117,19 +117,46 @@ button {
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
-  height: 2px;
-  background: var(--text-dim);
-  border-radius: 1px;
+  height: 10px; /* hit area; visible track painted by pseudo-element */
+  background: transparent;
   outline: none;
+  color: var(--text-dim);
+}
+
+/* Visible track — light neutral grey, clearly lighter than the
+   label/thumb so the slider reads as a subtle line rather than a
+   bold rule. */
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 1px;
+  background: var(--border-strong);
+  border-radius: 0;
+  border: none;
+}
+input[type="range"]::-moz-range-track {
+  height: 1px;
+  background: var(--border-strong);
+  border-radius: 0;
+  border: none;
 }
 
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
+  appearance: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--blob);
   cursor: pointer;
+  border: none;
+  margin-top: -4.5px; /* centre 10px thumb on 1px track */
+}
+input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blob);
+  cursor: pointer;
+  border: none;
 }
 
 input[type="number"],
@@ -146,6 +173,14 @@ input[type="text"] {
   outline: none;
   box-sizing: border-box;
   -moz-appearance: textfield;
+}
+
+/* In light mode the app sits on white panels, so a grey-tinted input
+   fill reads as "disabled / greyed out". Drop the fill entirely — the
+   field's border alone defines the editable surface. */
+[data-theme="light"] input[type="number"],
+[data-theme="light"] input[type="text"] {
+  background: transparent;
 }
 
 input[type="number"]::-webkit-inner-spin-button,

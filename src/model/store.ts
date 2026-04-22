@@ -20,6 +20,18 @@ export const selectedKeyframeIds = signal<Set<string>>(new Set());
 // e.g. selectedSegment = 0 means the segment from keyframe[0] to keyframe[1]
 export const selectedSegmentIdx = signal<number | null>(null);
 
+// Multi-selection (shift-click and box-select). Keys are compound strings
+// `layerId:index` so selections can span multiple layers/groups.
+export const selectedMultiKeyframes = signal<Set<string>>(new Set());
+export const selectedMultiSegments = signal<Set<string>>(new Set());
+export const kfKey = (layerId: string, kfIdx: number): string => `${layerId}:${kfIdx}`;
+export const segKey = (layerId: string, segIdx: number): string => `${layerId}:${segIdx}`;
+
+export function clearMultiSelection(): void {
+  if (selectedMultiKeyframes.value.size) selectedMultiKeyframes.value = new Set();
+  if (selectedMultiSegments.value.size) selectedMultiSegments.value = new Set();
+}
+
 export const showDebug = signal(true);
 // When hovering relation toggles, show preview connections on canvas
 export const relationPreviewCircleId = signal<string | null>(null);
@@ -289,4 +301,73 @@ export function updateConnectionParams(
 
 export function setDuration(frames: number): void {
   project.value = { ...project.value, duration: Math.max(1, frames) };
+}
+
+// ─── Keyboard Nudging (arrow keys on canvas) ───
+
+/** Swap the start and end keyframes of the selected segment — same frame
+ *  positions and easing, but x/y/radius swapped. Effectively reverses the
+ *  animation direction across that segment. */
+export function flipSelectedSegment(): boolean {
+  const segIdx = selectedSegmentIdx.value;
+  const layerId = selectedLayerId.value;
+  if (segIdx === null || !layerId) return false;
+
+  const p = project.value;
+  let groupId: string | undefined;
+  let layer: CircleLayer | undefined;
+  for (const g of p.groups) {
+    const found = g.circles.find(c => c.id === layerId);
+    if (found) { layer = found; groupId = g.id; break; }
+  }
+  if (!layer || !groupId) return false;
+
+  const a = layer.keyframes[segIdx];
+  const b = layer.keyframes[segIdx + 1];
+  if (!a || !b) return false;
+
+  pushSnapshot();
+
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => {
+      if (g.id !== groupId) return g;
+      return {
+        ...g,
+        circles: g.circles.map(l => {
+          if (l.id !== layerId) return l;
+          const kfs = l.keyframes.map((k, i) => {
+            if (i === segIdx) return { ...k, x: b.x, y: b.y, radius: b.radius };
+            if (i === segIdx + 1) return { ...k, x: a.x, y: a.y, radius: a.radius };
+            return k;
+          });
+          return { ...l, keyframes: kfs };
+        }),
+      };
+    }),
+  };
+  return true;
+}
+
+/** Shift the selected circle's position by (dx, dy) world units. Uses the
+ *  interpolated state at currentFrame as the baseline, then writes through
+ *  setKeyframeAtCurrentFrame so a keyframe is created/updated exactly as if
+ *  the user had dragged the circle with the mouse. Returns true if applied. */
+export function nudgeSelectedCircle(dx: number, dy: number): boolean {
+  const layerId = selectedLayerId.value;
+  if (!layerId) return false;
+
+  let layer: CircleLayer | undefined;
+  for (const g of project.value.groups) {
+    const found = g.circles.find(c => c.id === layerId);
+    if (found) { layer = found; break; }
+  }
+  if (!layer) return false;
+
+  const current = interpolateKeyframes(layer.keyframes, currentFrame.value);
+  setKeyframeAtCurrentFrame(layerId, {
+    x: current.x + dx,
+    y: current.y + dy,
+  });
+  return true;
 }

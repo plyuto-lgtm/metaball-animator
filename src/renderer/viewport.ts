@@ -8,8 +8,9 @@ import { getCirclePairsFromRelations } from '../model/types';
 import type { GroupState, ConnectionParams } from '../model/types';
 import {
   frameStates, currentFrame, project, showDebug,
-  selectedGroupId, selectedLayerId, setKeyframeAtCurrentFrame,
+  selectedGroupId, selectedLayerId, selectedSegmentIdx, setKeyframeAtCurrentFrame,
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
+  clearMultiSelection,
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
@@ -17,13 +18,19 @@ import { resolvedTheme } from '../model/theme';
 function themeColors() {
   const light = resolvedTheme.value === 'light';
   return {
-    grid: light ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.02)',
-    outside: light ? 'rgba(0,0,0,0.08)' : 'rgba(0,0,0,0.35)',
-    canvasFill: light ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.025)',
+    grid: light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.02)',
+    gridOutside: light ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.008)',
+    outside: light ? '#F7F7F7' : 'rgba(0,0,0,0.35)',
+    // Soft off-white canvas in light mode — slightly brighter than the
+    // cream viewport bg (#FBFAF7) so the work area still reads as "the
+    // page," but without the harsh pure-white glare.
+    canvasFill: light ? '#FAFAFA' : 'rgba(255,255,255,0.025)',
     canvasBorder: light ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.12)',
     corner: light ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.2)',
-    rulerBg: light ? 'rgba(246,245,242,0.9)' : 'rgba(10,10,11,0.85)',
-    rulerBgCorner: light ? 'rgba(246,245,242,0.95)' : 'rgba(10,10,11,0.9)',
+    // Rulers: plain white in light (no cream tint) to match the clean
+    // document look; keep the semi-opaque near-black in dark.
+    rulerBg: light ? 'rgba(255,255,255,0.92)' : 'rgba(10,10,11,0.85)',
+    rulerBgCorner: light ? 'rgba(255,255,255,0.98)' : 'rgba(10,10,11,0.9)',
     rulerBorder: light ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.06)',
     tickMajor: light ? 'rgba(0,0,0,0.40)' : 'rgba(255,255,255,0.25)',
     tickMinor: light ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.08)',
@@ -132,6 +139,14 @@ export class ViewportRenderer {
       }
     }
 
+    // Missed every circle — deselect group/layer/segment and multi-selections,
+    // then fall through to panning. Users expect "click empty canvas" to clear
+    // the current selection just like clicking away in a design tool.
+    selectedGroupId.value = null;
+    selectedLayerId.value = null;
+    selectedSegmentIdx.value = null;
+    clearMultiSelection();
+
     // Pan
     this.panning = true;
     this.panStart = { x: e.clientX, y: e.clientY };
@@ -176,22 +191,24 @@ export class ViewportRenderer {
     this.clampCam();
   };
 
-  /** Keep the canvas from being panned entirely off screen. The
+  /** Keep the canvas from being panned far from the work area. The
    *  constraint is on the view's *world-space centre*, not the raw
    *  cam.x/y offset, because what the user actually sees depends on
    *  zoom. We require the view centre to lie within an expanded
-   *  canvas rect: canvas bounds padded by a margin that's the larger
-   *  of "half the visible area" (so at max pan the canvas edge kisses
-   *  the screen edge) and a fixed fraction of the canvas (so a tiny
-   *  zoomed-in view still has generous panning headroom). */
+   *  canvas rect: canvas bounds padded by a margin. The margin is
+   *  `min(half visible area, half the canvas)` — at HIGH zoom it's
+   *  half the visible area (so the canvas edge can reach the screen
+   *  centre for detail work); at LOW zoom it caps out at half the
+   *  canvas, preventing the user from drifting so far out that the
+   *  canvas becomes a tiny speck in the middle of a grey sea. */
   private clampCam(): void {
     const vp = project.value.viewport;
     const W = this.width, H = this.height, zoom = this.cam.zoom;
     if (!W || !H || !zoom) return;
     const visW = W / zoom;
     const visH = H / zoom;
-    const marginX = Math.max(visW * 0.5, vp.width * 0.25);
-    const marginY = Math.max(visH * 0.5, vp.height * 0.25);
+    const marginX = Math.min(visW * 0.5, vp.width * 0.5);
+    const marginY = Math.min(visH * 0.5, vp.height * 0.5);
     // Screen-centre world position = W/2 − cam.x. Invert to get cam.x
     // range for the allowed centre range [−marginX, vp.width + marginX].
     const minCamX = W / 2 - vp.width - marginX;
@@ -238,8 +255,13 @@ export class ViewportRenderer {
 
     applyCamera(ctx, this.cam, this.dpr, W, H);
 
+    // Order matters: paint the canvas fill + outside overlay first,
+    // THEN the grid (so grid lines sit ON TOP of the white canvas and
+    // are visible inside it), THEN the canvas border + corner markers
+    // on top of both.
+    this.drawCanvasFill(ctx);
     this.drawGrid(ctx, W, H);
-    this.drawCanvasBounds(ctx);
+    this.drawCanvasBorder(ctx);
 
     const states = frameStates.value;
     const debug = showDebug.value;
@@ -617,27 +639,56 @@ export class ViewportRenderer {
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D, W: number, H: number): void {
-    ctx.strokeStyle = themeColors().grid;
-    ctx.lineWidth = 1 / this.cam.zoom;
-    const gridSize = 60;
+    const tc = themeColors();
+    const lw = 1 / this.cam.zoom;
+    const gridSize = 40;
+    const vp = project.value.viewport;
+
     const visL = (0 - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
     const visR = (W - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
     const visT = (0 - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
     const visB = (H - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
     const gx0 = Math.floor(visL / gridSize) * gridSize;
     const gy0 = Math.floor(visT / gridSize) * gridSize;
-    for (let x = gx0; x <= visR; x += gridSize) {
-      ctx.beginPath(); ctx.moveTo(x, visT); ctx.lineTo(x, visB); ctx.stroke();
-    }
-    for (let y = gy0; y <= visB; y += gridSize) {
-      ctx.beginPath(); ctx.moveTo(visL, y); ctx.lineTo(visR, y); ctx.stroke();
-    }
+
+    const drawLines = () => {
+      for (let x = gx0; x <= visR; x += gridSize) {
+        ctx.beginPath(); ctx.moveTo(x, visT); ctx.lineTo(x, visB); ctx.stroke();
+      }
+      for (let y = gy0; y <= visB; y += gridSize) {
+        ctx.beginPath(); ctx.moveTo(visL, y); ctx.lineTo(visR, y); ctx.stroke();
+      }
+    };
+
+    // ── Pass 1: grid OUTSIDE the project canvas — extra-faint.
+    // Clip to "visible area minus project rect" using evenodd fill.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(visL, visT, visR - visL, visB - visT);     // outer ring
+    ctx.rect(0, 0, vp.width, vp.height);                // hole (canvas rect)
+    ctx.clip('evenodd');
+    ctx.strokeStyle = tc.gridOutside;
+    ctx.lineWidth = lw;
+    drawLines();
+    ctx.restore();
+
+    // ── Pass 2: grid INSIDE the project canvas — normal alpha.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, vp.width, vp.height);
+    ctx.clip();
+    ctx.strokeStyle = tc.grid;
+    ctx.lineWidth = lw;
+    drawLines();
+    ctx.restore();
   }
 
-  /** Draw the canvas boundary rectangle based on project viewport size */
-  private drawCanvasBounds(ctx: CanvasRenderingContext2D): void {
+  /** Paint the background layers: dark overlay outside the project
+   *  canvas rect, and the opaque canvas fill inside it. Runs before the
+   *  grid so grid lines end up painted ON TOP of the white canvas (and
+   *  thus stay visible inside it). */
+  private drawCanvasFill(ctx: CanvasRenderingContext2D): void {
     const vp = project.value.viewport;
-    const lw = 1 / this.cam.zoom;
     const W = this.width, H = this.height;
 
     // Compute visible area in world coords
@@ -658,9 +709,17 @@ export class ViewportRenderer {
     // Right
     if (visR > vp.width) ctx.fillRect(vp.width, Math.max(0, visT), visR - vp.width, Math.min(vp.height, visB) - Math.max(0, visT));
 
-    // Canvas area — slightly lighter
+    // Canvas area — opaque fill
     ctx.fillStyle = tc.canvasFill;
     ctx.fillRect(0, 0, vp.width, vp.height);
+  }
+
+  /** Paint the canvas-rect border + corner markers on top of grid and
+   *  fill — runs last so the chrome is always crisp. */
+  private drawCanvasBorder(ctx: CanvasRenderingContext2D): void {
+    const vp = project.value.viewport;
+    const lw = 1 / this.cam.zoom;
+    const tc = themeColors();
 
     // Border
     ctx.strokeStyle = tc.canvasBorder;
@@ -690,9 +749,11 @@ export class ViewportRenderer {
     // Determine tick spacing based on zoom
     const worldPerPx = 1 / zoom;
     const rawStep = 80 * worldPerPx; // ~80px between major ticks on screen
-    const steps = [10, 25, 50, 100, 200, 500, 1000];
-    const tickStep = steps.find(s => s >= rawStep) ?? 1000;
-    const smallTick = tickStep / 5;
+    // Grid-aligned presets: grid is 40 world units, so ruler majors land on
+    // multiples of the grid (e.g. at zoom=1 tickStep=80 → label every 2 grid lines).
+    const steps = [10, 20, 40, 80, 160, 400, 800, 1600];
+    const tickStep = steps.find(s => s >= rawStep) ?? 1600;
+    const smallTick = tickStep / 4; // 4 minor ticks per major keeps them on grid-friendly multiples
 
     // Helper: world coordinate → screen x/y
     const worldToScreenX = (wx: number) => W / 2 + (wx - W / 2 + this.cam.x) * zoom;

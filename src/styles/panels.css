@@ -1,7 +1,7 @@
 /* ─── Toolbar ─── */
 
 .toolbar {
-  height: var(--toolbar-height);
+  height: 48px;
   display: flex;
   align-items: center;
   gap: 8px;

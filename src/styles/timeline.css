@@ -74,9 +74,16 @@
 
 .layer-sidebar {
   width: var(--layer-sidebar-width);
-  border-right: 1px solid var(--border);
+  /* Inset divider on the right edge. Dark theme uses a faint white line
+     (black is invisible on a near-black panel); light theme uses faint
+     black. */
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06);
   overflow-y: auto;
   flex-shrink: 0;
+}
+
+[data-theme="light"] .layer-sidebar {
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.06);
 }
 
 .layer-sidebar-ruler-spacer {
@@ -118,6 +125,9 @@
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+  /* 0.5px white ring outside the fill — gives bright/pale colors a crisp
+     edge against any sidebar background without affecting layout. */
+  box-shadow: 0 0 0 0.5px #fff;
 }
 
 .layer-group-name {
@@ -152,6 +162,14 @@
 
 .layer-item.selected {
   color: var(--accent);
+  /* Orange left-edge stripe — no background tint, just an accent bar that
+     reads as a selection marker without adding weight to the row.
+     Inset box-shadow avoids the layout shift a real border would cause. */
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.layer-item.selected:hover {
+  background: var(--fg-a-02);
 }
 
 .layer-delete-btn {
@@ -171,7 +189,11 @@
 
 .layer-delete-btn:hover {
   color: var(--danger);
-  background: var(--fg-a-06);
+  background: rgba(224, 85, 85, 0.20);
+}
+
+[data-theme="light"] .layer-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.18);
 }
 
 .layer-item:hover .layer-delete-btn {
@@ -194,6 +216,19 @@
 .layer-add-circle:hover {
   opacity: 1;
   background: var(--fg-a-06);
+}
+
+/* When the group is selected, the add button becomes a clear, accented
+   affordance — full opacity, accent-tinted background, accent ink —
+   so "add circle to this group" reads as the obvious next action. */
+.layer-group-header.selected .layer-add-circle {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.layer-group-header.selected .layer-add-circle:hover {
+  background: var(--accent-hover);
 }
 
 /* ─── Track Area ─── */

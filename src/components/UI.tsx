@@ -210,13 +210,16 @@ export function HintIcon({ text }: { text: string }) {
           style={{
             position: 'absolute', top: 'calc(100% + 8px)', right: 0,
             width: 240, padding: '12px 14px',
-            background: 'rgba(20,20,22,0.98)',
-            color: 'rgba(255,255,255,0.55)',
-            border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6,
+            // Use theme tokens so the tooltip reads as part of the panel
+            // stack on both themes instead of a stark dark bubble pasted
+            // onto a white UI.
+            background: 'var(--bg-panel)',
+            color: 'var(--text)',
+            border: '1px solid var(--border-strong)', borderRadius: 6,
             fontFamily: 'Inter, system-ui, sans-serif',
             fontSize: 11, fontWeight: 400, lineHeight: 1.5,
             textTransform: 'none', letterSpacing: 0,
-            boxShadow: '0 6px 24px rgba(0,0,0,0.5)',
+            boxShadow: 'var(--shadow-popover)',
             pointerEvents: 'none', zIndex: 1000, whiteSpace: 'normal',
           }}
         >{text}</span>
