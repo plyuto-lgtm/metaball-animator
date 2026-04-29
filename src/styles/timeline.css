@@ -138,6 +138,7 @@
   height: 30px;
   background: var(--fg-a-02);
   cursor: pointer;
+  transition: background var(--dur-press) var(--ease-out);
 }
 
 .layer-group-header:hover {
@@ -176,7 +177,13 @@
   font-size: var(--fs-md);
   color: var(--text-dim);
   cursor: pointer;
-  transition: height 0.15s ease;
+  /* Height changes are bidirectional (collapse / expand for the easing
+     editor) — ease-in-out matches the symmetry. Hover bg uses
+     ease-out separately for the entry feel. */
+  transition:
+    height var(--dur-base) var(--ease-in-out),
+    background var(--dur-press) var(--ease-out),
+    color var(--dur-press) var(--ease-out);
 }
 
 .easing-expanded .layer-item {
@@ -225,6 +232,9 @@
   border-radius: 3px;
   padding: 0;
   flex-shrink: 0;
+  transition:
+    background var(--dur-press) var(--ease-out),
+    color var(--dur-press) var(--ease-out);
 }
 
 .layer-delete-btn:hover {
@@ -250,7 +260,9 @@
   cursor: pointer;
   color: var(--text);
   border-radius: 3px;
-  transition: opacity 0.15s, background 0.15s;
+  transition:
+    opacity var(--dur-press) var(--ease-out),
+    background var(--dur-press) var(--ease-out);
 }
 
 .layer-add-circle:hover {

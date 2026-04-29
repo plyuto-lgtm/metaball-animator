@@ -18,6 +18,7 @@ export function SettingsModal({ onClose }: Props) {
 
   return (
     <div
+      class="modal-backdrop"
       onClick={onClose}
       style={{
         position: 'fixed', inset: 0,
@@ -29,6 +30,7 @@ export function SettingsModal({ onClose }: Props) {
       }}
     >
       <div
+        class="modal-panel"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 620, maxWidth: 'calc(100vw - 48px)',

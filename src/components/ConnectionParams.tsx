@@ -1,6 +1,7 @@
 import { project } from '../model/store';
 import { UISlider, sectionLabel } from './UI';
 import { BezierEditor } from './EasingPicker';
+import { DEFAULT_CONNECTION } from '../model/types';
 import type { ConnectionParams as ConnParams, EasingConfig } from '../model/types';
 
 /** Dropdown content for connection settings — used inside Toolbar dropdown */
@@ -31,6 +32,37 @@ export function ConnectionDropdownContent() {
       })),
     };
   };
+
+  // Wholesale revert to ship defaults — wipes every slider + the break
+  // easing curve at once. Applied to every group (the dropdown edits
+  // the global geometry, not a per-group override).
+  const resetToDefault = () => {
+    const p = project.value;
+    project.value = {
+      ...p,
+      groups: p.groups.map(g => ({ ...g, connection: { ...DEFAULT_CONNECTION } })),
+    };
+  };
+
+  // Cheap shallow check so the button can disable when there's nothing
+  // to reset. Compares only the keys the dropdown actually edits.
+  const isAtDefaults = (() => {
+    const c = conn;
+    const d = DEFAULT_CONNECTION;
+    if (
+      c.vFactor !== d.vFactor ||
+      c.lineThickRatio !== d.lineThickRatio ||
+      (c.mergeScale ?? 1) !== d.mergeScale ||
+      (c.mergeGap ?? 0) !== d.mergeGap ||
+      (c.mergeSibClamp ?? 0.5) !== d.mergeSibClamp ||
+      (c.holeFillThreshold ?? 0.85) !== d.holeFillThreshold ||
+      c.breakZoneFactor !== d.breakZoneFactor ||
+      c.breakReach !== d.breakReach
+    ) return false;
+    const cb = c.breakEasing.bezier ?? [];
+    const db = d.breakEasing.bezier ?? [];
+    return cb.length === db.length && cb.every((v, i) => v === db[i]);
+  })();
 
   return (
     <div style={{ padding: '10px 12px 12px', display: 'flex', flexDirection: 'column', gap: '8px', width: '260px' }}>
@@ -72,6 +104,37 @@ export function ConnectionDropdownContent() {
           onChange={b => updateBreakEasing({ type: 'custom', bezier: b })}
         />
       </div>
+
+      {/* Reset — full-width ghost button, separated by a hairline so it
+          reads as a meta-action distinct from the slider stack above. */}
+      <div style={{ height: '1px', background: 'var(--border)', marginTop: '6px' }} />
+      <button
+        onClick={resetToDefault}
+        disabled={isAtDefaults}
+        style={{
+          height: '26px',
+          padding: '0 10px',
+          fontSize: 'var(--fs-sm)',
+          color: isAtDefaults ? 'var(--text-dim)' : 'var(--text)',
+          background: 'transparent',
+          border: '1px solid var(--border)',
+          borderRadius: '4px',
+          cursor: isAtDefaults ? 'default' : 'pointer',
+          opacity: isAtDefaults ? 0.5 : 1,
+          textTransform: 'uppercase',
+          letterSpacing: '0.5px',
+          transition: 'background 0.12s, border-color 0.12s',
+        }}
+        onMouseEnter={(e) => {
+          if (isAtDefaults) return;
+          (e.currentTarget as HTMLElement).style.background = 'var(--fg-a-06)';
+        }}
+        onMouseLeave={(e) => {
+          (e.currentTarget as HTMLElement).style.background = 'transparent';
+        }}
+      >
+        Reset to default
+      </button>
     </div>
   );
 }

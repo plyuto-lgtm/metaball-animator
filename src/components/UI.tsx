@@ -120,7 +120,9 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
           gap: '4px',
           cursor: disabled ? 'default' : 'pointer',
           opacity: disabled ? 0.35 : 1,
-          transition: 'background 0.15s, border-color 0.15s',
+          // Transition lives on `.ui-btn` in global.css so it covers
+          // background, border-color, and the :active press scale in
+          // one place. Don't reintroduce inline transitions here.
           ...style,
         }}
         onMouseEnter={(e) => {
@@ -259,7 +261,7 @@ export function UIToggle({ checked, onChange, disabled }: {
         background: checked ? 'var(--accent)' : 'var(--fg-a-08)',
         cursor: disabled ? 'default' : 'pointer',
         opacity: disabled ? 0.4 : 1,
-        transition: 'background 0.18s',
+        transition: 'background var(--dur-base) var(--ease-out)',
         display: 'inline-block',
       }}
     >
@@ -267,12 +269,18 @@ export function UIToggle({ checked, onChange, disabled }: {
         style={{
           position: 'absolute',
           top: `${PAD}px`,
-          left: checked ? `${W - PAD - knob}px` : `${PAD}px`,
+          // Position the knob via `transform: translateX()` rather than
+          // animating `left` — `transform` runs on the GPU compositor
+          // (no layout pass), so the toggle stays smooth even while
+          // the main thread is busy. Custom ease-out gives the flip a
+          // bit of snap.
+          left: `${PAD}px`,
+          transform: checked ? `translateX(${W - PAD * 2 - knob}px)` : 'translateX(0)',
           width: `${knob}px`, height: `${knob}px`,
           borderRadius: '50%',
           background: '#fff',
           boxShadow: '0 1px 2px rgba(0,0,0,0.25)',
-          transition: 'left 0.18s',
+          transition: 'transform var(--dur-base) var(--ease-out)',
         }}
       />
     </button>
@@ -491,7 +499,7 @@ export function UISectionHeader({ title, collapsible, collapsed, onToggle, badge
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
         {badge}
         {collapsible && (
-          <span style={{ color: 'var(--text-dim)', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0)', transition: 'transform 0.15s', display: 'flex' }}>
+          <span style={{ color: 'var(--text-dim)', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0)', transition: 'transform var(--dur-fast) var(--ease-out)', display: 'flex' }}>
             <NavArrowDown width={16} height={16} />
           </span>
         )}
