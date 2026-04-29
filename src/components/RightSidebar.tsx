@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from 'preact/hooks';
-import { selectedGroupId, effectiveMultiLayers } from '../model/store';
-import { KeyframeEditor } from './KeyframeEditor';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers } from '../model/store';
+import { KeyframeEditor, AlignmentButtons } from './KeyframeEditor';
 
 type Corner = 'rb' | 'rt' | 'lb' | 'lt';
 
@@ -22,7 +22,8 @@ export function RightSidebar() {
     const panel = panelRef.current;
     if (!panel) return;
     const rect = panel.getBoundingClientRect();
-    // Only drag from the top 28px of the panel (header area)
+    // Only drag from the top 28px of the stack — covers the topmost card's
+    // header/label area without stealing clicks from inputs further down.
     if (e.clientY - rect.top > 28) return;
     // Don't drag if interacting with a control inside the header
     const target = e.target as HTMLElement;
@@ -90,16 +91,63 @@ export function RightSidebar() {
     if (corner.includes('b')) style.bottom = `${MARGIN}px`; else style.top = `${MARGIN}px`;
   }
 
+  // ── Resolve which layers the alignment rail should target ──
+  // Mirrors the same branches KeyframeEditor uses to decide what panel to
+  // render. Lifting the logic up here lets the alignment card live in its
+  // own floating window above the item-settings card.
+  const alignLayerIds = computeAlignLayerIds();
+
+  // The per-item inspector is suppressed in multi-selection mode (the
+  // alignment card carries the only action that applies to a heterogeneous
+  // set). Skip rendering an empty card chrome in that case.
+  const showInspector = effectiveMultiLayers.value.size < 2 && !!selectedGroupId.value;
+
   return (
     <div
       ref={panelRef}
-      class="floating-panel"
+      class="floating-panel-stack"
       style={style}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
-      <KeyframeEditor />
+      {alignLayerIds && alignLayerIds.length > 0 && (
+        <div class="floating-panel" style={{ padding: '10px 12px' }}>
+          <AlignmentButtons layerIds={alignLayerIds} />
+        </div>
+      )}
+      {showInspector && (
+        <div class="floating-panel">
+          <KeyframeEditor />
+        </div>
+      )}
     </div>
   );
+}
+
+/** Pick the layer-id set the alignment buttons should act on, based on
+ *  the current selection. Returns `null` when there's no meaningful target
+ *  (e.g. a segment is selected, where alignment doesn't apply). */
+function computeAlignLayerIds(): string[] | null {
+  const effMulti = effectiveMultiLayers.value;
+  if (effMulti.size >= 2) return Array.from(effMulti);
+
+  const groupId = selectedGroupId.value;
+  if (!groupId) return null;
+
+  // Segment selection — KeyframeEditor shows the easing editor instead, so
+  // skip the alignment rail too.
+  if (selectedSegmentIdx.value !== null) return null;
+
+  const group = project.value.groups.find(g => g.id === groupId);
+  if (!group) return null;
+
+  const layerId = selectedLayerId.value;
+  if (layerId) {
+    const layer = group.circles.find(c => c.id === layerId);
+    return layer ? [layer.id] : null;
+  }
+
+  // Group focus, no specific circle: align the whole group.
+  return group.circles.map(c => c.id);
 }

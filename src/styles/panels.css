@@ -45,6 +45,24 @@
   min-width: 140px;
   z-index: 50;
   box-shadow: var(--shadow-panel);
+
+  /* Entry animation — popovers should scale in from the trigger, not
+     teleport. Origin is `top` so the menu grows down from where the
+     button sits. `@starting-style` fires once on first paint, so the
+     transition runs naturally on mount; no JS state needed. */
+  transform-origin: top;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+@starting-style {
+  .dropdown-menu {
+    opacity: 0;
+    transform: scale(0.97);
+  }
 }
 
 .dropdown-item {
@@ -63,6 +81,14 @@
   /* Rounded on every item so the hover background lands on pre-rounded
      corners — avoids a one-frame sharp-edged flash on hover-in. */
   border-radius: 4px;
+}
+
+.dropdown-item {
+  /* Hover settle — short transition so keyboard nav doesn't perceive
+     lag. Custom curve keeps it consistent with the rest of the app. */
+  transition:
+    background var(--dur-press) var(--ease-out),
+    color var(--dur-press) var(--ease-out);
 }
 
 .dropdown-item:hover {
@@ -118,22 +144,62 @@
   height: 100%;
 }
 
+/* ─── Modal entrance ───
+   Reusable entrance pair for any centered modal. Backdrop fades in;
+   panel scales from 0.96 + opacity 0 → 1 over ~220ms, ease-out. Origin
+   stays centered (modals aren't anchored to a trigger, unlike popovers
+   — Emil's distinction). `@starting-style` fires once on first paint
+   so the transition runs naturally on mount, no JS state needed. */
+.modal-backdrop {
+  opacity: 1;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.modal-panel {
+  opacity: 1;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+@starting-style {
+  .modal-backdrop { opacity: 0; }
+  .modal-panel    { opacity: 0; transform: scale(0.96); }
+}
+
 /* ─── Floating Panel (properties inspector) ─── */
 
-.floating-panel {
+/* Outer positioner. Owns the corner anchor + drag transform for the
+   stack. The stack hosts one or more `.floating-panel` cards (e.g. the
+   alignment rail above the item-settings inspector). Chrome lives on
+   the cards themselves, so the wrapper is invisible. */
+.floating-panel-stack {
   position: absolute;
   width: 240px;
-  color: var(--text);
   max-height: calc(100% - 24px);
-  overflow: visible;
   z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Corner-snap on drag-release. Ease-in-out because the move is
+     bidirectional symmetric — the panel travels from one corner to
+     another and both ends matter equally. */
+  transition:
+    top var(--dur-base) var(--ease-in-out),
+    bottom var(--dur-base) var(--ease-in-out),
+    left var(--dur-base) var(--ease-in-out),
+    right var(--dur-base) var(--ease-in-out);
+}
+
+.floating-panel {
+  color: var(--text);
   background: var(--bg-panel-glass);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 0.5px solid var(--outline-panel);
   border-radius: 8px;
   box-shadow: var(--shadow-panel);
-  transition: top 0.2s ease, bottom 0.2s ease, left 0.2s ease, right 0.2s ease;
+  overflow: visible;
 }
 
 .floating-panel::-webkit-scrollbar {

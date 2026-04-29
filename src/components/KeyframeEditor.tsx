@@ -10,24 +10,11 @@ export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
   const layerId = selectedLayerId.value;
   const segIdx = selectedSegmentIdx.value;
-
-  // Multi-selection short-circuit: when 2+ layers are effectively selected
-  // (explicit shift-clicks OR every keyframe of a layer selected), collapse
-  // the editor down to just the layer-name roster and the alignment grid.
-  // Per-item x/y/r/relation doesn't make sense on a heterogeneous set, and
-  // this is the only action that *does* apply across the whole set.
   const effMulti = effectiveMultiLayers.value;
-  if (effMulti.size >= 2) {
-    return <MultiSelectionPanel layerIds={Array.from(effMulti)} />;
-  }
 
-  if (!groupId) return null;
-
-  const group = project.value.groups.find(g => g.id === groupId);
-  if (!group) return null;
-
-  const layer: CircleLayer | undefined = layerId
-    ? (group.circles.find(c => c.id === layerId))
+  const group = groupId ? project.value.groups.find(g => g.id === groupId) : undefined;
+  const layer: CircleLayer | undefined = group && layerId
+    ? group.circles.find(c => c.id === layerId)
     : undefined;
 
   // Delete/Backspace behaviour:
@@ -82,6 +69,11 @@ export function KeyframeEditor() {
         return;
       }
 
+      // Past this point we need an active group + layer. Bail when
+      // we're in a state without one (e.g. cross-group multi-select
+      // where no `selectedGroupId` is set).
+      if (!groupId) return;
+
       if (!layer) {
         e.preventDefault();
         removeGroup(groupId);
@@ -116,6 +108,14 @@ export function KeyframeEditor() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  // Multi-selection: the alignment card (rendered by RightSidebar) is the
+  // only action that applies across a heterogeneous set, so we suppress
+  // the per-item inspector entirely. Keeping the keyboard handler mounted
+  // above this return preserves Backspace/Delete behaviour.
+  if (effMulti.size >= 2) return null;
+
+  if (!groupId || !group) return null;
 
   if (!layer) {
     return <GroupPropertiesPanel group={group} />;
@@ -174,66 +174,8 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
         <UIColorPicker color={group.color} onChange={updateColor} />
       </div>
 
-      {/* Group-level alignment — all circles in the group are the target
-          set. Single-circle groups align to the canvas; 2+ align within
-          the group's bounding box. */}
-      <AlignmentButtons layerIds={group.circles.map(c => c.id)} />
-    </div>
-  );
-}
-
-// ─── Multi-selection Panel ───
-
-/** Shown when 2+ layers are effectively selected. Lists the selected layer
- *  names (so the user can confirm what they're about to align) and exposes
- *  the alignment grid. Per-layer controls (x/y/r, relation, color) are
- *  intentionally hidden — they'd be ambiguous across a heterogeneous set. */
-function MultiSelectionPanel({ layerIds }: { layerIds: string[] }) {
-  const p = project.value;
-
-  // Resolve each layerId to a {name, groupName, groupColor} row. A layer
-  // can belong to any group, so we walk all groups to find each one.
-  const entries: Array<{ id: string; name: string; groupName: string; groupColor: string }> = [];
-  for (const id of layerIds) {
-    for (const g of p.groups) {
-      const l = g.circles.find(c => c.id === id);
-      if (l) { entries.push({ id, name: l.name, groupName: g.name, groupColor: g.color }); break; }
-    }
-  }
-
-  return (
-    <div style={panelStyle}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{
-          fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
-          textTransform: 'uppercase', letterSpacing: '0.8px',
-        }}>
-          {entries.length} selected
-        </span>
-        <UIButton size="sm" variant="ghost" onClick={() => clearMultiSelection()} title="Clear multi-selection">
-          Clear
-        </UIButton>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '180px', overflowY: 'auto' }}>
-        {entries.map(e => (
-          <div key={e.id} style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
-            height: '22px', padding: '0 6px',
-            fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
-          }}>
-            <span aria-hidden style={{
-              width: '8px', height: '8px', borderRadius: '50%',
-              background: e.groupColor, flexShrink: 0,
-              boxShadow: '0 0 0 0.5px rgba(255,255,255,0.25)',
-            }} />
-            <span style={{ color: 'var(--text)', flexShrink: 0 }}>{e.name}</span>
-            <span style={{ opacity: 0.6 }}>· {e.groupName}</span>
-          </div>
-        ))}
-      </div>
-
-      <AlignmentButtons layerIds={layerIds} />
+      {/* Alignment lives in its own floating card above this panel —
+          rendered by RightSidebar from `AlignmentButtons` directly. */}
     </div>
   );
 }
@@ -365,10 +307,8 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
 
       <UIInput label="R" value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} inline />
 
-      {/* Alignment — single-layer path only. Multi-selection short-circuits
-          above to MultiSelectionPanel, so here `layerIds` is just this one
-          circle and the buttons render under the "Align to canvas" label. */}
-      <AlignmentButtons layerIds={[layer.id]} />
+      {/* Alignment lives in its own floating card above this panel —
+          rendered by RightSidebar from `AlignmentButtons` directly. */}
 
       {/* Relation — show when group has 2+ circles */}
       {group.circles.length >= 2 && (

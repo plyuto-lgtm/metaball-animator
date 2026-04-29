@@ -73,7 +73,7 @@ export function EasingPicker({ value, onChange }: Props) {
           style={{ width: '100%', justifyContent: 'space-between' }}
         >
           {currentLabel}
-          <span style={{ color: 'var(--text-dim)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', display: 'flex' }}>
+          <span style={{ color: 'var(--text-dim)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-fast) var(--ease-out)', display: 'flex' }}>
             <NavArrowDown width={16} height={16} />
           </span>
         </UIButton>

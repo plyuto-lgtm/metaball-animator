@@ -85,12 +85,13 @@ function useDropdown(): {
 }
 
 // ─── App metadata ───────────────────────────────────────────────────
-// Kept here rather than pulled from package.json so the About dropdown
-// can reference a human-readable "last updated" string without any
-// build-time plumbing. Bump manually when shipping notable changes.
-const APP_VERSION = '1.0.0';
-const APP_UPDATED = 'April 2026';
-const APP_CREATORS = 'Oleksandr Pliuto & Claude Code';
+// Version comes from package.json; "Updated" comes from HEAD's commit
+// date. Both are injected at build time — see `vite.config.ts`'s
+// `define` block. Trailing `.0` patch is dropped so a 1.0.0 release
+// reads as "1.0" in the UI without lying about semver in the source of
+// truth.
+const APP_VERSION = __APP_VERSION__.replace(/\.0$/, '');
+const APP_UPDATED = __APP_UPDATED__;
 
 // ─── About Menu ─────────────────────────────────────────────────────
 
@@ -109,7 +110,12 @@ function AboutMenu() {
             </div>
             <InfoRow label="Version" value={APP_VERSION} />
             <InfoRow label="Updated" value={APP_UPDATED} />
-            <InfoRow label="Created by" value={APP_CREATORS} />
+            <InfoRow label="Created by" value={
+              <>
+                <InlineLink href="https://plyuto.design">Oleksandr Pliuto</InlineLink>
+                {' & Claude Code'}
+              </>
+            } />
           </div>
         </div>
       )}
@@ -117,7 +123,13 @@ function AboutMenu() {
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
+/** Two-line label/value row in the About dropdown. `value` accepts
+ *  arbitrary children so callers can mix inline links into the line
+ *  (e.g. linking just the author's name in "Created by"). */
+function InfoRow({ label, value }: {
+  label: string;
+  value: ComponentChildren;
+}) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
       <span style={{
@@ -126,6 +138,28 @@ function InfoRow({ label, value }: { label: string; value: string }) {
       }}>{label}</span>
       <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text)' }}>{value}</span>
     </div>
+  );
+}
+
+/** Bright inline anchor used inside `InfoRow` values. Hover reveals an
+ *  underline so the link affordance is discoverable without painting a
+ *  permanent rule under every link. */
+function InlineLink({ href, children }: { href: string; children: ComponentChildren }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      style={{
+        color: 'var(--text-bright)',
+        textDecoration: 'none',
+        cursor: 'pointer',
+      }}
+      onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.textDecoration = 'underline'; }}
+      onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.textDecoration = 'none'; }}
+    >
+      {children}
+    </a>
   );
 }
 

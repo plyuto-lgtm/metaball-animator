@@ -40,28 +40,27 @@ export interface BakedFrame {
 
 export function bakeFrames(proj: Project): BakedFrame[] {
   const frames: BakedFrame[] = [];
-
-  for (let f = 0; f < proj.duration; f++) {
-    const groups: BakedGroupFrame[] = [];
-
-    for (const group of proj.groups) {
-      if (!group.visible) continue;
-
-      const circles: Circle[] = group.circles.map(c => {
-        const cs = interpolateKeyframes(c.keyframes, f);
-        return { x: cs.x, y: cs.y, r: cs.r };
-      });
-      const conn = group.connection;
-
-      const pairs = getCirclePairsFromRelations(group.circles);
-      const shapes = computeGroupShapes(circles, conn, pairs);
-      groups.push({ groupId: group.id, shapes });
-    }
-
-    frames.push({ frame: f, groups });
-  }
-
+  for (let f = 0; f < proj.duration; f++) frames.push(bakeFrame(proj, f));
   return frames;
+}
+
+/** Bake a single frame's geometry. Cheaper path for one-shot renders
+ *  (e.g. SVG of the current frame) that don't need the whole timeline. */
+export function bakeFrame(proj: Project, f: number): BakedFrame {
+  const groups: BakedGroupFrame[] = [];
+  for (const group of proj.groups) {
+    if (!group.visible) continue;
+
+    const circles: Circle[] = group.circles.map(c => {
+      const cs = interpolateKeyframes(c.keyframes, f);
+      return { x: cs.x, y: cs.y, r: cs.r };
+    });
+    const conn = group.connection;
+    const pairs = getCirclePairsFromRelations(group.circles);
+    const shapes = computeGroupShapes(circles, conn, pairs);
+    groups.push({ groupId: group.id, shapes });
+  }
+  return { frame: f, groups };
 }
 
 function computeGroupShapes(circles: Circle[], conn: ConnectionParams, pairs: [number, number][]): BakedShape[] {
