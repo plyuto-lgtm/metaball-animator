@@ -13,6 +13,7 @@ import {
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
   clearMultiSelection, clipToCanvas,
   selectedMultiLayers, toggleMultiLayer, effectiveMultiLayers,
+  generativeNearestSlot, generativeSlotCenter,
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
@@ -344,7 +345,18 @@ export class ViewportRenderer {
         } else {
           this.dragging.lockAxis = null;
           this.axisGuide = null;
-          ({ x: nx, y: ny } = this.applySnap(layer.id, nx, ny));
+          // Generative groups override edge-snap with grid-slot snap so
+          // every drop lands on a slot center. Skipping `applySnap` keeps
+          // the alignment guides off too — they'd be redundant on a grid.
+          if (group.generative) {
+            const slot = generativeNearestSlot(group.generative, nx, ny);
+            const ctr = generativeSlotCenter(group.generative, slot.col, slot.row);
+            nx = ctr.x;
+            ny = ctr.y;
+            this.snapGuides = [];
+          } else {
+            ({ x: nx, y: ny } = this.applySnap(layer.id, nx, ny));
+          }
         }
         this.dragging.prevWorldX = world.x;
         this.dragging.prevWorldY = world.y;
@@ -574,8 +586,21 @@ export class ViewportRenderer {
       if (!gs.visible) continue;
 
       const circles: Circle[] = gs.circles.map(cs => ({ x: cs.x, y: cs.y, r: cs.r }));
-      const conn = gs.connection;
       const groupData = groups.find(g => g.id === gs.groupId);
+      // `connectionProgress` (default 1) fades the bridges/stubs continuously:
+      // scale the parameters that control "how much the circles want to
+      // join" — bulge (`vFactor`), proximity bias, break-zone reach, and
+      // hole-fill triangle. Visual thickness (`lineThickRatio`,
+      // `handleSize`) is left alone: the bridge gets *narrower in shape*,
+      // not *thinner in stroke*, as it fades to nothing.
+      const cprog = Math.max(0, Math.min(1, groupData?.connectionProgress ?? 1));
+      const conn: ConnectionParams = cprog >= 1 ? gs.connection : {
+        ...gs.connection,
+        vFactor: gs.connection.vFactor * cprog,
+        proximityWeight: (gs.connection.proximityWeight ?? 0.7) * cprog,
+        breakZoneFactor: gs.connection.breakZoneFactor * cprog,
+        holeFillThreshold: (gs.connection.holeFillThreshold ?? 0.85) * cprog,
+      };
       const originalColor = groupData?.color ?? '#e8e4de';
 
       // During relation preview: selected group → muted, others → faded into the page.

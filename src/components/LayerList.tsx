@@ -1,4 +1,4 @@
-import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, addCircleToGenerativeGroup } from '../model/store';
 import { Plus, Trash } from 'iconoir-react';
 import type { MetaballGroup } from '../model/types';
 import type { Ref } from 'preact';
@@ -29,6 +29,7 @@ export function LayerList({ scrollRef, onScroll }: {
 
 function GroupItem({ group }: { group: MetaballGroup }) {
   const isSelected = selectedGroupId.value === group.id;
+  const isGen = !!group.generative;
 
   return (
     <div class="layer-group">
@@ -43,8 +44,12 @@ function GroupItem({ group }: { group: MetaballGroup }) {
         <span class="layer-group-name">{group.name}</span>
         <span
           class="layer-add-circle"
-          onClick={(e) => { e.stopPropagation(); addCircleToGroup(group.id); }}
-          title="Add circle"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isGen) addCircleToGenerativeGroup(group.id);
+            else addCircleToGroup(group.id);
+          }}
+          title={isGen ? 'Refill empty slot' : 'Add circle'}
         >
           <Plus width={16} height={16} />
         </span>
@@ -104,3 +109,4 @@ function LayerItem({ layerId, name, groupId, canDelete }: {
     </div>
   );
 }
+

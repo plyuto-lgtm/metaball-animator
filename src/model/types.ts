@@ -75,6 +75,24 @@ export interface ConnectionParams {
   proximityWeight: number;
 }
 
+/** Generative-group layout metadata.
+ *
+ *  When present on a `MetaballGroup`, the group is in "generative" mode:
+ *  every circle shares a uniform size and snaps to a slot on a regular
+ *  grid that's recomputed from the canvas viewport + density. The grid is
+ *  centered with a per-cell `slotSize`; circles' x/y always sit on a slot
+ *  center. `density` is the user-facing stepper value: 1 = base, each
+ *  step adds one more slot per shorter side.
+ */
+export interface GenerativeMeta {
+  density: number;
+  cols: number;
+  rows: number;
+  slotSize: number;
+  originX: number;
+  originY: number;
+}
+
 export interface MetaballGroup {
   id: string;
   name: string;
@@ -82,6 +100,13 @@ export interface MetaballGroup {
   circles: CircleLayer[];
   connection: ConnectionParams;
   visible: boolean;
+  /** Present when this group is grid-generative (snap to slots, neighbour
+   *  relations, uniform radius). Plain groups omit this field entirely. */
+  generative?: GenerativeMeta;
+  /** 0–1 scalar that fades the connection between circles. 0 = bare
+   *  circles, no bridges or stubs; 1 = full connection (current default).
+   *  Static for now; a future iteration will add a keyframe track for it. */
+  connectionProgress?: number;
 }
 
 // ─── Project ───

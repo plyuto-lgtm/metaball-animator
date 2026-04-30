@@ -1,8 +1,8 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, type AlignMode } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, setGenerativeDensity, setGroupMasterSize, getGroupMasterSize, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
-import { UIInput, UIColorPicker, UIButton, panelStyle, sectionLabel } from './UI';
+import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
 import { Trash } from 'iconoir-react';
 import type { EasingConfig, CircleLayer } from '../model/types';
 
@@ -140,6 +140,16 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
     };
   };
 
+  const updateConnectionProgress = (v: number) => {
+    const p = project.value;
+    project.value = {
+      ...p,
+      groups: p.groups.map(g =>
+        g.id === group.id ? { ...g, connectionProgress: v } : g
+      ),
+    };
+  };
+
   const updateName = (newName: string) => {
     const p = project.value;
     project.value = {
@@ -173,6 +183,50 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
         <div style={sectionLabel}>Fill Color</div>
         <UIColorPicker color={group.color} onChange={updateColor} />
       </div>
+
+      <div>
+        <UISlider
+          label="Connection"
+          value={group.connectionProgress ?? 1}
+          min={0} max={1} step={0.01}
+          onChange={updateConnectionProgress}
+          fmt={v => `${Math.round(v * 100)}%`}
+          hint="Fades bridges between circles. 0 = bare circles, 100% = full connection."
+        />
+      </div>
+
+      {group.generative && (
+        <>
+          <div>
+            <div style={sectionLabel}>Grid Density</div>
+            <span class="density-stepper">
+              <button
+                class="density-stepper-btn"
+                onClick={() => setGenerativeDensity(group.id, group.generative!.density - 1)}
+                disabled={group.generative.density <= 1}
+              >−</button>
+              <span class="density-stepper-value">{group.generative.density}</span>
+              <button
+                class="density-stepper-btn"
+                onClick={() => setGenerativeDensity(group.id, group.generative!.density + 1)}
+              >+</button>
+            </span>
+          </div>
+
+          <div>
+            <UIInput
+              label="Size (px)"
+              value={Math.round(getGroupMasterSize(group.id) ?? 0)}
+              min={1}
+              max={500}
+              step={1}
+              shiftStep={10}
+              onChange={v => setGroupMasterSize(group.id, v)}
+              inline
+            />
+          </div>
+        </>
+      )}
 
       {/* Alignment lives in its own floating card above this panel —
           rendered by RightSidebar from `AlignmentButtons` directly. */}

@@ -17,15 +17,26 @@
   z-index: 5;
 }
 
+/* Wrapper for the bottom-left button cluster (Add Metaball + Generative).
+   The cluster owns the absolute positioning so the children can size
+   themselves naturally and stack/spread without touching the anchor. */
+.viewport-add-cluster {
+  position: absolute;
+  bottom: 16px;
+  left: 36px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Floating "Add Metaball" — anchored to the viewport's bottom-left
    corner with symmetric insets, so it reads as a primary canvas-level
    action with equal breathing room from the left ruler edge and the
    timeline panel below. Pill shape echoes the toolbar's accent buttons. */
 .viewport-add-floating {
-  position: absolute;
-  bottom: 16px;
-  left: 36px;
-  z-index: 6;
+  /* Position is owned by the wrapper now; children flow inline. */
+  position: relative;
   height: 32px;
   padding: 0 14px 0 12px;
   display: inline-flex;
@@ -83,6 +94,133 @@
   background: #2c2c30;
   outline-color: var(--accent);
   color: var(--accent);
+}
+
+/* Popover that opens above the "Add Grid" pill. Lets the user dial in
+   density before committing the grid — committed values rebuild the grid
+   and drop keyframes, so this front-loads the choice. */
+.grid-add-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  min-width: 180px;
+  padding: 10px 12px;
+  background: var(--bg-panel-glass, var(--bg-panel));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 0.5px solid var(--outline-panel);
+  border-radius: 8px;
+  box-shadow: var(--shadow-popover, var(--shadow-panel));
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  transform-origin: bottom left;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+@starting-style {
+  .grid-add-popover {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.grid-add-popover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.grid-add-popover-label {
+  font-family: 'DM Mono', monospace;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.grid-add-popover-slider {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.grid-add-popover-readout {
+  font-family: 'DM Mono', monospace;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  min-width: 32px;
+  text-align: right;
+}
+
+.grid-add-popover-confirm {
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg-panel);
+  font-family: 'DM Mono', monospace;
+  font-size: var(--fs-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  transition: filter var(--dur-press) var(--ease-out);
+}
+
+.grid-add-popover-confirm:hover {
+  filter: brightness(1.05);
+}
+
+/* Density stepper — shared between the Add-Grid popover and the
+   per-group settings panel. Compact +/− with a centered numeric value. */
+.density-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'DM Mono', monospace;
+  color: var(--text);
+}
+
+.density-stepper-btn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0.5px solid var(--outline-panel);
+  border-radius: 4px;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+  transition:
+    color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
+}
+
+.density-stepper-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.density-stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.density-stepper-value {
+  min-width: 16px;
+  text-align: center;
+  font-size: var(--fs-sm);
 }
 
 /* ─── Playback Bar ─── */
