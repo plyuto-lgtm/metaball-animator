@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers } from '../model/store';
-import { KeyframeEditor, AlignmentButtons } from './KeyframeEditor';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers, selectedMultiKeyframes } from '../model/store';
+import { KeyframeEditor, AlignmentButtons, RelationEditor } from './KeyframeEditor';
 
 type Corner = 'rb' | 'rt' | 'lb' | 'lt';
 
@@ -102,6 +102,21 @@ export function RightSidebar() {
   // set). Skip rendering an empty card chrome in that case.
   const showInspector = effectiveMultiLayers.value.size < 2 && !!selectedGroupId.value;
 
+  // The relation editor appears as its own floating card whenever a
+  // single circle is selected inside a group of 2+ — i.e. when
+  // "connects to X" is even a meaningful question.
+  const relationContext = (() => {
+    if (effectiveMultiLayers.value.size >= 2) return null;
+    if (selectedSegmentIdx.value !== null) return null;
+    const groupId = selectedGroupId.value;
+    const layerId = selectedLayerId.value;
+    if (!groupId || !layerId) return null;
+    const group = project.value.groups.find(g => g.id === groupId);
+    if (!group || group.circles.length < 2) return null;
+    const layer = group.circles.find(c => c.id === layerId);
+    return layer ? { layer, group } : null;
+  })();
+
   return (
     <div
       ref={panelRef}
@@ -121,6 +136,11 @@ export function RightSidebar() {
           <KeyframeEditor />
         </div>
       )}
+      {relationContext && (
+        <div class="floating-panel" style={{ padding: '10px 12px' }}>
+          <RelationEditor layer={relationContext.layer} group={relationContext.group} />
+        </div>
+      )}
     </div>
   );
 }
@@ -131,6 +151,13 @@ export function RightSidebar() {
 function computeAlignLayerIds(): string[] | null {
   const effMulti = effectiveMultiLayers.value;
   if (effMulti.size >= 2) return Array.from(effMulti);
+
+  // Single layer with ≥2 of its OWN keyframes selected: still expose the
+  // rail — alignCircles routes to the per-keyframe path so distributing
+  // a single layer's keyframes works too.
+  if (selectedMultiKeyframes.value.size >= 2 && effMulti.size === 1) {
+    return Array.from(effMulti);
+  }
 
   const groupId = selectedGroupId.value;
   if (!groupId) return null;

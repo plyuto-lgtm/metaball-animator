@@ -1,5 +1,7 @@
 import { useRef, useEffect } from 'preact/hooks';
+import { Plus } from 'iconoir-react';
 import { ViewportRenderer } from '../renderer/viewport';
+import { addGroup } from '../model/store';
 
 export function Viewport() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -27,6 +29,14 @@ export function Viewport() {
   return (
     <div class="viewport-container">
       <canvas ref={canvasRef} />
+      <button
+        class="viewport-add-floating"
+        onClick={addGroup}
+        title="Add metaball"
+      >
+        <Plus width={16} height={16} strokeWidth={2} />
+        Add Metaball
+      </button>
     </div>
   );
 }

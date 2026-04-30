@@ -50,7 +50,12 @@ export interface ConicalStubResult {
 
 export function metaball(
   c1: Circle, c2: Circle,
-  v: number, hSize: number, thickRatio: number
+  v: number, hSize: number, thickRatio: number,
+  /** Blend between a constant base-spread and a proximity-driven spread.
+   *  0 = bridge width is independent of how close the circles are
+   *  (effectiveV = v · thickRatio always). 1 = bridge collapses entirely
+   *  when proximity → 0. Historic hardcoded value: 0.7. */
+  proximityWeight: number = 0.7,
 ): MetaballResult | null {
   const HALF_PI = Math.PI / 2;
   const r1 = c1.r, r2 = c2.r;
@@ -73,7 +78,11 @@ export function metaball(
   const cosArg = Math.max(-1, Math.min(1, (r1 - r2) / d));
   const maxSpread = Math.acos(cosArg);
   const proximity = 1 - Math.max(0, Math.min(1, (d - (r1 + r2)) / (maxDist - (r1 + r2))));
-  const effectiveV = v * (thickRatio * 0.3 + proximity * thickRatio * 0.7);
+  // Blend a constant base-spread with proximity. Weights sum to 1 so
+  // proximityWeight=0 disables proximity entirely (constant spread) while
+  // proximityWeight=1 makes the bridge collapse fully as circles separate.
+  const baseWeight = 1 - proximityWeight;
+  const effectiveV = v * thickRatio * (baseWeight + proximity * proximityWeight);
 
   const angle1 = angleBtwn + u1 + (maxSpread - u1) * effectiveV;
   const angle2 = angleBtwn - u1 - (maxSpread - u1) * effectiveV;

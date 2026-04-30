@@ -1,7 +1,7 @@
 import {
   project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx,
   showEasingCurves,
-  selectedMultiKeyframes, selectedMultiSegments, kfKey, segKey, clearMultiSelection,
+  selectedMultiKeyframes, selectedMultiSegments, effectiveMultiKeyframes, kfKey, segKey, clearMultiSelection,
 } from '../model/store';
 import { scrubTo } from '../model/playback';
 import { evaluateEasing } from '../engine/easing';
@@ -41,6 +41,17 @@ const DEFAULT_PPF = 8;
 const MIN_PPF = 2;
 const MAX_PPF = 30;
 const LEFT_MARGIN = 14; // gap so first diamond at frame 0 is fully visible
+
+/** Shift-held drag-snap step in frames. Tuned so each "tick" of the snap
+ *  feels like a beat at the project's frame rate: 30fps → 10 (≈⅓s),
+ *  60fps → 20 (≈⅓s), 120fps → 30 (≈¼s, finer because frames pile up
+ *  visually at high rates). Anything else falls back to ~fps/3. */
+function shiftSnapStep(fps: number): number {
+  if (fps >= 120) return 30;
+  if (fps >= 60) return 20;
+  if (fps >= 30) return 10;
+  return Math.max(1, Math.round(fps / 3));
+}
 
 const EASING_LABELS: Record<string, string> = {
   'linear': 'LIN',
@@ -213,6 +224,12 @@ export class TimelineCanvasRenderer {
     // Shift+click on a keyframe/segment toggles it in the multi-select set;
     // shift+click on empty area starts an additive rubber-band box-select.
     if (e.shiftKey) {
+      // Seed the multi sets from the current single selection if they're
+      // empty. The natural workflow is "click one, shift-click another" —
+      // without seeding, the first click would be lost when the second
+      // arrives, so the user would have to know to start with shift+click.
+      this.seedMultiFromSingleSelection();
+
       const segHit = this.hitTestSegment(x, y);
       if (segHit) {
         const key = segKey(segHit.layerId, segHit.segmentIdx);
@@ -387,6 +404,39 @@ export class TimelineCanvasRenderer {
     this.canvas.setPointerCapture(e.pointerId);
   };
 
+  /** When the user begins building a multi-selection by shift-clicking a
+   *  second target, the first single-clicked kf/segment must already be in
+   *  the multi sets — otherwise the natural "click, then shift-click"
+   *  workflow silently drops the first item. This seeds the appropriate
+   *  multi set from the current single-selection state, but only when the
+   *  multi sets are empty (so we don't clobber a deliberate selection). */
+  private seedMultiFromSingleSelection(): void {
+    if (selectedMultiKeyframes.value.size > 0 || selectedMultiSegments.value.size > 0) return;
+    const lid = selectedLayerId.value;
+    if (!lid) return;
+    const segIdx = selectedSegmentIdx.value;
+    if (segIdx !== null) {
+      const s = new Set<string>();
+      s.add(segKey(lid, segIdx));
+      selectedMultiSegments.value = s;
+      return;
+    }
+    // No segment selected — see if there's a kf at the current frame on
+    // the selected layer (set by the most recent kf single-click).
+    const frame = currentFrame.value;
+    for (const g of project.value.groups) {
+      const layer = g.circles.find(c => c.id === lid);
+      if (!layer) continue;
+      const idx = layer.keyframes.findIndex(k => k.frame === frame);
+      if (idx >= 0) {
+        const s = new Set<string>();
+        s.add(kfKey(lid, idx));
+        selectedMultiKeyframes.value = s;
+      }
+      return;
+    }
+  }
+
   /** Expand the current multi-selection (keyframes + segments) into a flat
    *  per-layer list of keyframe indices to move together. Segments
    *  contribute BOTH of their endpoint keyframes, deduped against direct
@@ -440,11 +490,11 @@ export class TimelineCanvasRenderer {
       scrubTo(this.xToFrame(e.offsetX));
     } else if (this.mode === 'drag-kf' && this.dragKf) {
       const newFrame = Math.max(0, this.xToFrame(e.offsetX));
-      this.moveKeyframe(this.dragKf, newFrame);
+      this.moveKeyframe(this.dragKf, newFrame, e.shiftKey);
     } else if (this.mode === 'drag-seg' && this.dragSeg) {
-      this.moveSegment(e.offsetX);
+      this.moveSegment(e.offsetX, e.shiftKey);
     } else if (this.mode === 'drag-multi' && this.dragMulti) {
-      this.moveMulti(e.offsetX);
+      this.moveMulti(e.offsetX, e.shiftKey);
     } else if (this.mode === 'box-select' && this.boxSelect) {
       this.boxSelect.currentX = e.offsetX;
       this.boxSelect.currentY = e.offsetY;
@@ -526,10 +576,20 @@ export class TimelineCanvasRenderer {
   // ─── Keyframe Dragging ───
 
   private moveKeyframe(
-    drag: { groupId: string; layerId: string; kfIdx: number; wallLeft: number; wallRight: number },
-    newFrame: number
+    drag: { groupId: string; layerId: string; origFrame: number; kfIdx: number; wallLeft: number; wallRight: number },
+    newFrame: number,
+    shiftSnap: boolean,
   ): void {
     const p = project.value;
+    // Shift held → snap the move to a coarse step keyed off project fps,
+    // so users can land on round multiples without sub-frame fiddling.
+    // Snap operates on the delta from the original position so the drag
+    // stays "sticky" to a grid relative to where the kf started.
+    if (shiftSnap) {
+      const step = shiftSnapStep(p.fps);
+      const delta = newFrame - drag.origFrame;
+      newFrame = drag.origFrame + Math.round(delta / step) * step;
+    }
     // Clamp within the neighbor walls. Equal-frame with a wall is allowed —
     // that's the "landed on neighbor" state that finalizeKeyframeDrag will
     // resolve into a merge on drop.
@@ -600,9 +660,13 @@ export class TimelineCanvasRenderer {
 
   // ─── Segment Dragging ───
 
-  private moveSegment(mouseX: number): void {
+  private moveSegment(mouseX: number, shiftSnap: boolean): void {
     const seg = this.dragSeg!;
-    const deltaFrames = Math.round((mouseX - seg.anchorX) / this.ppf);
+    let deltaFrames = Math.round((mouseX - seg.anchorX) / this.ppf);
+    if (shiftSnap) {
+      const step = shiftSnapStep(project.value.fps);
+      deltaFrames = Math.round(deltaFrames / step) * step;
+    }
     if (deltaFrames === 0) return;
 
     // Clamp: segment start can't go below wallLeft, segment end can't go above wallRight
@@ -674,9 +738,13 @@ export class TimelineCanvasRenderer {
    *  clamped so no keyframe escapes [0, duration-1]. Segments' endpoint
    *  keyframes are included via collectMultiDragTargets(), so segments and
    *  keyframes move together naturally. */
-  private moveMulti(mouseX: number): void {
+  private moveMulti(mouseX: number, shiftSnap: boolean): void {
     const m = this.dragMulti!;
-    const rawDelta = Math.round((mouseX - m.anchorX) / this.ppf);
+    let rawDelta = Math.round((mouseX - m.anchorX) / this.ppf);
+    if (shiftSnap) {
+      const step = shiftSnapStep(project.value.fps);
+      rawDelta = Math.round(rawDelta / step) * step;
+    }
     const delta = Math.max(m.minDelta, Math.min(m.maxDelta, rawDelta));
     if (delta === m.lastDelta) return;
     m.lastDelta = delta;
@@ -1251,7 +1319,10 @@ export class TimelineCanvasRenderer {
 
           const isOnPlayhead = kf.frame === frame;
           const isDraggingThis = this.mode === 'drag-kf' && this.dragKf?.layerId === layer.id && this.dragKf?.kfIdx === ki;
-          const isKfMultiSel = selectedMultiKeyframes.value.has(kfKey(layer.id, ki));
+          // Use the effective set so segment-multi-select also lights up
+          // its boundary kfs as selected — matches the user's mental model
+          // that "the segment between A and B" implies "A and B too".
+          const isKfMultiSel = effectiveMultiKeyframes.value.has(kfKey(layer.id, ki));
           // While a multi-selection is active, only multi-selected diamonds
           // keep the accent color. Otherwise the whole selected layer stays
           // orange (existing single-select behavior).

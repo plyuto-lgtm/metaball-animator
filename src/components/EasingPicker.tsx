@@ -38,7 +38,7 @@ const PRESETS: { label: string; type: EasingType; config: EasingConfig }[] = [
   { label: 'Ease Out', type: 'ease-out', config: { type: 'ease-out' } },
   { label: 'Ease In-Out', type: 'ease-in-out', config: { type: 'ease-in-out' } },
   { label: 'Spring', type: 'spring', config: { type: 'spring', spring: { ...DEFAULT_SPRING } } },
-  { label: 'Custom', type: 'custom', config: { type: 'custom', bezier: [0.42, 0, 0.58, 1] } },
+  { label: 'Custom', type: 'custom', config: { type: 'custom', bezier: [0.6, 0, 0.4, 1] } },
 ];
 
 export function EasingPicker({ value, onChange }: Props) {
@@ -85,7 +85,7 @@ export function EasingPicker({ value, onChange }: Props) {
                 class={`dropdown-item ${value.type === p.type ? 'active' : ''}`}
                 onClick={() => {
                   if (p.type === 'custom') {
-                    onChange({ type: 'custom', bezier: value.bezier ?? [0.42, 0, 0.58, 1] });
+                    onChange({ type: 'custom', bezier: value.bezier ?? [0.6, 0, 0.4, 1] });
                   } else {
                     onChange(p.config);
                   }
@@ -101,7 +101,7 @@ export function EasingPicker({ value, onChange }: Props) {
 
       {/* Custom: show interactive bezier editor (which includes the curve) */}
       {value.type === 'custom' ? (
-        <BezierEditor bezier={value.bezier ?? [0.42, 0, 0.58, 1]} onChange={b => onChange({ type: 'custom', bezier: b })} />
+        <BezierEditor bezier={value.bezier ?? [0.6, 0, 0.4, 1]} onChange={b => onChange({ type: 'custom', bezier: b })} />
       ) : (
         <>
           <EasingPreview config={value} />

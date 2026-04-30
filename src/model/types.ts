@@ -66,6 +66,13 @@ export interface ConnectionParams {
    *  must be on/inside every circle; higher = allows filling bigger
    *  holes. */
   holeFillThreshold: number;
+  /** Blend weight between a constant base-spread and a proximity-driven
+   *  spread when computing how far the bridge tangents wrap around each
+   *  neighbour circle. 0 = constant spread regardless of distance (bridge
+   *  keeps its width as circles separate); 1 = spread fully tracks
+   *  proximity (bridge thins out fast as circles drift apart). The
+   *  hardcoded value used to be 0.7. */
+  proximityWeight: number;
 }
 
 export interface MetaballGroup {
@@ -143,9 +150,9 @@ export function getCirclePairsFromRelations(circles: CircleLayer[]): [number, nu
 // ─── Defaults ───
 
 export const DEFAULT_CONNECTION: ConnectionParams = {
-  vFactor: 0.9,
+  vFactor: 0.8,
   handleSize: 2,
-  lineThickRatio: 1.1,
+  lineThickRatio: 0.9,
   breakZoneFactor: 0.8,
   breakReach: 1,
   breakEasePow: 5,
@@ -155,6 +162,7 @@ export const DEFAULT_CONNECTION: ConnectionParams = {
   mergeGap: 0.6,
   mergeSibClamp: 0.5,
   holeFillThreshold: 0.85,
+  proximityWeight: 0.7,
 };
 
 export const DEFAULT_EASING: EasingConfig = { type: 'ease-in-out' };

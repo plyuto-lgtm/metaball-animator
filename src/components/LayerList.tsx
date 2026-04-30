@@ -1,13 +1,14 @@
-import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, addGroup } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup } from '../model/store';
 import { Plus, Trash } from 'iconoir-react';
-import { UIButton } from './UI';
 import type { MetaballGroup } from '../model/types';
 import type { Ref } from 'preact';
 
 /** The groups-list container scrolls independently of the pinned header.
  *  The caller (Timeline) passes a ref + onScroll so it can mirror the
  *  scrollTop onto the timeline canvas's `scrollY`, keeping each sidebar
- *  row glued to its track in the canvas on the right. */
+ *  row glued to its track in the canvas on the right. The header is kept
+ *  as an empty 32px spacer so the first layer row lines up with the
+ *  canvas ruler on the right. */
 export function LayerList({ scrollRef, onScroll }: {
   scrollRef?: Ref<HTMLDivElement>;
   onScroll?: (e: Event) => void;
@@ -16,11 +17,7 @@ export function LayerList({ scrollRef, onScroll }: {
 
   return (
     <div class="layer-sidebar">
-      <div class="layer-sidebar-header">
-        <UIButton size="sm" onClick={addGroup} style={{ width: '100%' }}>
-          <Plus width={12} height={12} strokeWidth={2.2} /> Add Metaball
-        </UIButton>
-      </div>
+      <div class="layer-sidebar-header" />
       <div class="layer-sidebar-scroll" ref={scrollRef} onScroll={onScroll}>
         {groups.map(group => (
           <GroupItem key={group.id} group={group} />

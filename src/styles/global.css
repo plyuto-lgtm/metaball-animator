@@ -160,6 +160,7 @@ button {
    value is small enough to not feel cartoonish but large enough to
    register on a 28-32px control. */
 .ui-btn {
+  font-weight: 500;
   transition:
     background var(--dur-press) var(--ease-out),
     border-color var(--dur-press) var(--ease-out),
