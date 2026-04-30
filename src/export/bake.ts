@@ -75,7 +75,7 @@ function computeGroupShapes(circles: Circle[], conn: ConnectionParams, pairs: [n
     const d = dist(c1, c2);
     const maxDist = maxConnectionDist(c1.r, c2.r);
     const breakZone = (c1.r + c2.r) * conn.breakZoneFactor;
-    const mb = metaball(c1, c2, conn.vFactor, conn.handleSize, conn.lineThickRatio);
+    const mb = metaball(c1, c2, conn.vFactor, conn.handleSize, conn.lineThickRatio, conn.proximityWeight ?? 0.7);
 
     if (mb) {
       shapes.push(metaballBridgePath(mb));

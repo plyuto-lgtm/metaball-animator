@@ -52,6 +52,7 @@ export function ConnectionDropdownContent() {
     if (
       c.vFactor !== d.vFactor ||
       c.lineThickRatio !== d.lineThickRatio ||
+      (c.proximityWeight ?? 0.7) !== d.proximityWeight ||
       (c.mergeScale ?? 1) !== d.mergeScale ||
       (c.mergeGap ?? 0) !== d.mergeGap ||
       (c.mergeSibClamp ?? 0.5) !== d.mergeSibClamp ||
@@ -72,6 +73,9 @@ export function ConnectionDropdownContent() {
       <UISlider label="Thickness" value={conn.lineThickRatio} min={0} max={3} step={0.01}
         onChange={v => update('lineThickRatio', v)} fmt={v => v.toFixed(2)}
         hint="Multiplier on effective spread as circles move further apart. Higher = the bridge stays thick at a distance instead of narrowing." />
+      <UISlider label="Neighbor Weight" value={conn.proximityWeight ?? 0.7} min={0} max={1} step={0.01}
+        onChange={v => update('proximityWeight', v)} fmt={v => v.toFixed(2)}
+        hint="How strongly bridge spread tracks how close two neighbouring circles are. 0 = constant spread regardless of distance; 1 = bridge fully collapses as circles separate. 0.7 is the historic baseline." />
       <UISlider label="Merge Scale" value={conn.mergeScale ?? 1} min={0} max={4} step={0.05}
         onChange={v => update('mergeScale', v)} fmt={v => v.toFixed(2)}
         hint="Exponent applied to handle length ratio when two neighbouring tangents merge. 1 = linear (physically consistent), >1 amplifies (handles shrink/stretch faster than the chord changes), 0 disables handle scaling." />

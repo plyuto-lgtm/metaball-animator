@@ -1,5 +1,5 @@
 import { signal, computed } from '@preact/signals';
-import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, CircleLayer } from './types';
+import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, CircleLayer, EasingConfig } from './types';
 import { DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, nextGroupColor, uid } from './types';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { pushSnapshot } from './history';
@@ -61,11 +61,11 @@ export const effectiveMultiLayers = computed<Set<string>>(() => {
   for (const g of p.groups) {
     for (const l of g.circles) {
       const s = byLayer.get(l.id);
-      if (!s) continue;
-      // "Fully selected" = every keyframe of the layer is in the set.
-      if (l.keyframes.length > 0 && s.size === l.keyframes.length) {
-        out.add(l.id);
-      }
+      if (!s || s.size === 0) continue;
+      // Any selected keyframe on the layer promotes it to multi-selected.
+      // The alignment rail / per-kf alignment use this to know which
+      // layers' keyframes should participate.
+      out.add(l.id);
     }
   }
   return out;
@@ -152,14 +152,83 @@ function interpolateCircle(keyframes: Keyframe[], frame: number): CircleState {
 // ─── Actions ───
 
 export function createDefaultProject(): Project {
-  // Position the two starter circles so the group's bounding box is
-  // centred on the 800×600 canvas: A's left edge (x−80) and B's right
-  // edge (x+55) are equidistant from x=400. Keeping a 200-unit gap
-  // between centres gives x_A + x_B = 825 → 313 and 513.
+  // Starter scene baked from the user's saved Metaballer.metaball.json:
+  // five circles spawn from the canvas centre and fan outward (B↓, C←,
+  // D→, E↑) on a staggered 5-frame cascade with a soft spring entrance,
+  // then ease into their final positions by frame 70–85. Circle A is
+  // the hub and stays put — the bridges from the others stretch through
+  // it as they radiate. createGroup wires the relations as a simple
+  // chain (A-B, B-C, C-D, D-E); switch to a hub topology in the
+  // relation editor if you want every outer ball to bridge to A
+  // directly. The original .metaball.json export format does not carry
+  // relation links, so we can't auto-pick.
   const g = createGroup('Group 1', [
-    { x: 313, y: 300, r: 80 },
-    { x: 513, y: 300, r: 55 },
+    { x: 400, y: 300, r: 80 },
+    { x: 400, y: 300, r: 56 },
+    { x: 400, y: 300, r: 56 },
+    { x: 400, y: 300, r: 56 },
+    { x: 400, y: 300, r: 56 },
   ]);
+
+  const easeIO = (): EasingConfig => ({ type: 'ease-in-out' });
+  const spring = (): EasingConfig => ({
+    type: 'spring',
+    spring: { stiffness: 100, damping: 12, mass: 1, velocity: 0 },
+  });
+  // Smooth in/out bezier used for the snap-back segment so each outer
+  // ball decelerates into the canvas centre and the loop reads cleanly.
+  const inOut = (): EasingConfig => ({
+    type: 'custom',
+    bezier: [0.6, 0, 0.4, 1],
+  });
+
+  // Item A — hub, immobile.
+  g.circles[0].keyframes = [
+    { frame: 0, x: 400, y: 300, radius: 80, easing: easeIO() },
+  ];
+  // Item B — drops down then returns. Spring-in, ease into hold, snap
+  // back through the bezier on the return segment.
+  g.circles[1].keyframes = [
+    { frame: 0,  x: 400, y: 300, radius: 56, easing: spring() },
+    { frame: 60, x: 400, y: 470, radius: 56, easing: easeIO() },
+    { frame: 75, x: 400, y: 470, radius: 56, easing: inOut() },
+    { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
+  ];
+  // Item C — slides left then returns.
+  g.circles[2].keyframes = [
+    { frame: 5,  x: 400, y: 300, radius: 56, easing: spring() },
+    { frame: 65, x: 230, y: 300, radius: 56, easing: easeIO() },
+    { frame: 75, x: 230, y: 300, radius: 56, easing: inOut() },
+    { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
+  ];
+  // Item D — slides right then returns.
+  g.circles[3].keyframes = [
+    { frame: 10, x: 400, y: 300, radius: 56, easing: spring() },
+    { frame: 70, x: 570, y: 300, radius: 56, easing: easeIO() },
+    { frame: 75, x: 570, y: 300, radius: 56, easing: inOut() },
+    { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
+  ];
+  // Item E — rises up then returns. Tightest cascade: no separate hold
+  // beat, the apex bezier directly chains into the snap-back ease.
+  g.circles[4].keyframes = [
+    { frame: 15, x: 400, y: 300, radius: 56, easing: spring() },
+    { frame: 75, x: 400, y: 130, radius: 56, easing: inOut() },
+    { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
+  ];
+
+  // Hub-and-spoke topology: A connects to each outer ball; each outer
+  // ball connects only back to A. Overrides the chain wiring that
+  // createGroup defaults to.
+  const [aId, bId, cId, dId, eId] = g.circles.map(c => c.id);
+  g.circles[0].relation.targets = [bId, cId, dId, eId];
+  g.circles[1].relation.targets = [aId];
+  g.circles[2].relation.targets = [aId];
+  g.circles[3].relation.targets = [aId];
+  g.circles[4].relation.targets = [aId];
+
+  // Brand colour for the starter group.
+  g.color = '#FFCFA6';
+
   return {
     name: 'Metaballer',
     fps: 30,
@@ -556,6 +625,17 @@ export type AlignMode =
  *  into one project update with a single history snapshot.
  */
 export function alignCircles(layerIds: string[], mode: AlignMode): void {
+  // If specific keyframes are selected (across one or more layers), align
+  // those keyframes directly. Each selected keyframe is a discrete point
+  // in time-and-space — align operates on the keyframe x/y, not on the
+  // interpolated current-frame state. Falls back to the layer-mode path
+  // when no keyframe selection is active.
+  const multiKfs = selectedMultiKeyframes.value;
+  if (multiKfs.size >= 2) {
+    alignSelectedKeyframes(mode);
+    return;
+  }
+
   const p = project.value;
   const frame = currentFrame.value;
   if (layerIds.length === 0) return;
@@ -687,6 +767,135 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
           kfs.sort((a, b) => a.frame - b.frame);
         }
         return { ...l, keyframes: kfs };
+      }),
+    })),
+  };
+}
+
+/** Align the keyframes selected on the timeline (`selectedMultiKeyframes`).
+ *  Each entry of the set is `${layerId}:${kfIndex}` and represents a fixed
+ *  point in time-and-space; align modifies the x/y of those specific
+ *  keyframes, not the current-frame interpolated state. The bounding-box
+ *  / distribute math is identical to the layer-mode path — only the
+ *  source of points and the writeback target differ. Radius (used for
+ *  the bbox / canvas-edge inset) is read from each keyframe directly. */
+function alignSelectedKeyframes(mode: AlignMode): void {
+  const p = project.value;
+  const keys = selectedMultiKeyframes.value;
+  if (keys.size < 2) return;
+
+  type KfTarget = { layerId: string; kfIdx: number; x: number; y: number; r: number };
+  const targets: KfTarget[] = [];
+  for (const key of keys) {
+    const sep = key.indexOf(':');
+    if (sep < 0) continue;
+    const lid = key.slice(0, sep);
+    const kfIdx = parseInt(key.slice(sep + 1), 10);
+    if (Number.isNaN(kfIdx)) continue;
+    for (const g of p.groups) {
+      const layer = g.circles.find(c => c.id === lid);
+      if (!layer) continue;
+      const kf = layer.keyframes[kfIdx];
+      if (!kf) break;
+      targets.push({ layerId: lid, kfIdx, x: kf.x, y: kf.y, r: kf.radius });
+      break;
+    }
+  }
+  if (targets.length < 2) return;
+
+  // newPos keyed by `${layerId}:${kfIdx}` so writeback can route per-kf.
+  const newPos = new Map<string, { x: number; y: number }>();
+  const k = (t: KfTarget) => `${t.layerId}:${t.kfIdx}`;
+
+  const minX = Math.min(...targets.map(t => t.x - t.r));
+  const maxX = Math.max(...targets.map(t => t.x + t.r));
+  const minY = Math.min(...targets.map(t => t.y - t.r));
+  const maxY = Math.max(...targets.map(t => t.y + t.r));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  switch (mode) {
+    case 'left':
+      for (const t of targets) newPos.set(k(t), { x: minX + t.r, y: t.y });
+      break;
+    case 'right':
+      for (const t of targets) newPos.set(k(t), { x: maxX - t.r, y: t.y });
+      break;
+    case 'center-h':
+      for (const t of targets) newPos.set(k(t), { x: cx, y: t.y });
+      break;
+    case 'top':
+      for (const t of targets) newPos.set(k(t), { x: t.x, y: minY + t.r });
+      break;
+    case 'bottom':
+      for (const t of targets) newPos.set(k(t), { x: t.x, y: maxY - t.r });
+      break;
+    case 'center-v':
+      for (const t of targets) newPos.set(k(t), { x: t.x, y: cy });
+      break;
+    case 'distribute-h': {
+      if (targets.length < 3) return;
+      const sorted = [...targets].sort((a, b) => a.x - b.x);
+      const lm = sorted[0], rm = sorted[sorted.length - 1];
+      const innerSpan = (rm.x - rm.r) - (lm.x + lm.r);
+      const diamSum = sorted.slice(1, -1).reduce((s, t) => s + 2 * t.r, 0);
+      const gap = (innerSpan - diamSum) / (sorted.length - 1);
+      let cursor = lm.x + lm.r + gap;
+      for (let i = 1; i < sorted.length - 1; i++) {
+        const t = sorted[i];
+        const nx = cursor + t.r;
+        newPos.set(k(t), { x: nx, y: t.y });
+        cursor = nx + t.r + gap;
+      }
+      break;
+    }
+    case 'distribute-v': {
+      if (targets.length < 3) return;
+      const sorted = [...targets].sort((a, b) => a.y - b.y);
+      const tm = sorted[0], bm = sorted[sorted.length - 1];
+      const innerSpan = (bm.y - bm.r) - (tm.y + tm.r);
+      const diamSum = sorted.slice(1, -1).reduce((s, t) => s + 2 * t.r, 0);
+      const gap = (innerSpan - diamSum) / (sorted.length - 1);
+      let cursor = tm.y + tm.r + gap;
+      for (let i = 1; i < sorted.length - 1; i++) {
+        const t = sorted[i];
+        const ny = cursor + t.r;
+        newPos.set(k(t), { x: t.x, y: ny });
+        cursor = ny + t.r + gap;
+      }
+      break;
+    }
+  }
+
+  if (newPos.size === 0) return;
+
+  pushSnapshot();
+  const snapped = snapToPixel.value;
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => ({
+      ...g,
+      circles: g.circles.map(l => {
+        let touched = false;
+        const updates = new Map<number, { x: number; y: number }>();
+        for (const [key, np] of newPos) {
+          const sep = key.indexOf(':');
+          if (sep < 0) continue;
+          if (key.slice(0, sep) !== l.id) continue;
+          updates.set(parseInt(key.slice(sep + 1), 10), np);
+          touched = true;
+        }
+        if (!touched) return l;
+        return {
+          ...l,
+          keyframes: l.keyframes.map((kf, i) => {
+            const np = updates.get(i);
+            if (!np) return kf;
+            const nx = snapped ? Math.round(np.x) : np.x;
+            const ny = snapped ? Math.round(np.y) : np.y;
+            return { ...kf, x: nx, y: ny };
+          }),
+        };
       }),
     })),
   };

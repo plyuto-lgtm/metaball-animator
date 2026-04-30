@@ -16,6 +16,71 @@ import {
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
+/** Shift-drag axis-lock decision. Two-stage so it stays smart at any scale:
+ *
+ *  • INITIAL pick uses (dx, dy) from the original pointerdown position. The
+ *    first decisive direction off the origin chooses the axis.
+ *  • SWITCH check uses (rdx, rdy) — the *recent* pointer velocity (delta
+ *    from the previous move) — gated by an absolute pixel threshold so
+ *    sub-pixel jitter can't flip the lock. Using recent motion (not
+ *    cumulative origin delta) means a clear push in the orthogonal
+ *    direction switches axes regardless of how far the cumulative drag
+ *    has already gone. Without this, a 500px X-drag needs 600px of
+ *    accumulated Y to flip, which feels broken at large distances.
+ *
+ *  Ratios are intentionally low (1.2) since the recent-velocity signal is
+ *  intent-driven; the absolute threshold (4 world px) provides the
+ *  stability that ratio-only checks would lose at small scales. */
+const AXIS_SWITCH_RATIO = 1.2;
+const AXIS_SWITCH_MIN_PX = 4;
+function pickLockAxis(
+  dx: number,
+  dy: number,
+  rdx: number,
+  rdy: number,
+  current: 'x' | 'y' | null,
+): 'x' | 'y' | null {
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  if (ax < 0.5 && ay < 0.5) return current;
+  if (current === null) return ax >= ay ? 'x' : 'y';
+  const rax = Math.abs(rdx);
+  const ray = Math.abs(rdy);
+  if (current === 'x' && ray > AXIS_SWITCH_MIN_PX && ray > rax * AXIS_SWITCH_RATIO) return 'y';
+  if (current === 'y' && rax > AXIS_SWITCH_MIN_PX && rax > ray * AXIS_SWITCH_RATIO) return 'x';
+  return current;
+}
+
+/** Snap distance in screen pixels (converted to world units per-call by
+ *  dividing by camera zoom). Picked to feel ~Figma-like: close enough to
+ *  catch intentional alignment, loose enough that you don't fight it. */
+const SNAP_SCREEN_PX = 6;
+
+/** Find the closest snap between any value in `sources` (positions on the
+ *  dragged ball — center / leading edge / trailing edge along one axis)
+ *  and any value in `targets` (the same three on every *other* ball).
+ *
+ *  Returns the offset to apply to the dragged ball's coordinate plus the
+ *  matching target value (used to draw the alignment guide). Returns null
+ *  when no pair is within `threshold`. */
+function findSnap(
+  sources: number[],
+  targets: number[],
+  threshold: number,
+): { offset: number; guideAt: number } | null {
+  let best: { offset: number; guideAt: number } | null = null;
+  for (const s of sources) {
+    for (const t of targets) {
+      const diff = t - s;
+      const abs = Math.abs(diff);
+      if (abs <= threshold && (!best || abs < Math.abs(best.offset))) {
+        best = { offset: diff, guideAt: t };
+      }
+    }
+  }
+  return best;
+}
+
 /** Returns canvas-chrome colors derived from the current theme. */
 function themeColors() {
   const light = resolvedTheme.value === 'light';
@@ -63,18 +128,36 @@ export class ViewportRenderer {
         circleIdx: number;
         offsetX: number;
         offsetY: number;
+        origX: number;
+        origY: number;
+        lockAxis: 'x' | 'y' | null;
+        prevWorldX: number;
+        prevWorldY: number;
       }
     | {
         mode: 'multi';
         anchorX: number;
         anchorY: number;
         targets: Array<{ layerId: string; origX: number; origY: number }>;
+        lockAxis: 'x' | 'y' | null;
+        prevWorldX: number;
+        prevWorldY: number;
       }
     | null = null;
   private panning = false;
   private panStart = { x: 0, y: 0 };
   private camStart = { x: 0, y: 0 };
   private animTime = 0;
+  // Axis-lock guide shown while shift-dragging. The line passes through
+  // (x, y) in world space and runs along the locked axis ('x' = horizontal
+  // line, 'y' = vertical line). Cleared on pointer-up or when shift is
+  // released mid-drag.
+  private axisGuide: { axis: 'x' | 'y'; x: number; y: number } | null = null;
+  // Snap guides shown while dragging when the dragged ball's center or
+  // edges align to another ball's center / left / right / top / bottom.
+  // Multiple guides can be active (e.g. an X-snap + a Y-snap firing
+  // together). Cleared on pointer-up or when no candidate is in range.
+  private snapGuides: Array<{ axis: 'x' | 'y'; value: number }> = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -179,6 +262,9 @@ export class ViewportRenderer {
               anchorX: world.x,
               anchorY: world.y,
               targets,
+              lockAxis: null,
+              prevWorldX: world.x,
+              prevWorldY: world.y,
             };
             // Keep primary in sync with the last-clicked circle — the
             // editor panel should follow what the user just grabbed.
@@ -199,6 +285,11 @@ export class ViewportRenderer {
             circleIdx: ci,
             offsetX: world.x - circle.x,
             offsetY: world.y - circle.y,
+            origX: circle.x,
+            origY: circle.y,
+            lockAxis: null,
+            prevWorldX: world.x,
+            prevWorldY: world.y,
           };
           selectedGroupId.value = gs.groupId;
           if (layerId) selectedLayerId.value = layerId;
@@ -228,34 +319,35 @@ export class ViewportRenderer {
       const world = screenToWorld(e.offsetX, e.offsetY, this.cam, this.width, this.height);
 
       if (this.dragging.mode === 'single') {
-        const { groupId, circleIdx, offsetX, offsetY } = this.dragging;
+        const { groupId, circleIdx, offsetX, offsetY, origX, origY, prevWorldX, prevWorldY } = this.dragging;
         const group = project.value.groups.find(g => g.id === groupId);
         if (!group) return;
         const layer = group.circles[circleIdx];
 
-        // Shift axis-lock on single drag too: compute proposed delta from
-        // the circle's origin (world minus grab offset minus start pos).
-        // We reconstruct start pos via interpolated state, but since this
-        // is a continuous drag we can just lock by dominant axis of the
-        // delta from the original grab. Simplest: lock against the initial
-        // pointer-down world position, which is (start + offset).
         let nx = world.x - offsetX;
         let ny = world.y - offsetY;
         if (e.shiftKey) {
-          // Reference: the circle's current displayed centre at pointerdown
-          // was (world_down - offset); since offset is pointer-at-grab minus
-          // circle, the circle's anchor origin = world_down - offset, which
-          // we don't store for single mode. Fall back to locking against
-          // the current on-screen position — if |world.x - offset - cur.x|
-          // dominates, keep y at cur.y (and vice versa).
-          const cs = frameStates.value.find(g => g.groupId === groupId)?.circles[circleIdx];
-          if (cs) {
-            const dx = nx - cs.x;
-            const dy = ny - cs.y;
-            if (Math.abs(dx) >= Math.abs(dy)) ny = cs.y;
-            else nx = cs.x;
+          const dx = nx - origX;
+          const dy = ny - origY;
+          const rdx = world.x - prevWorldX;
+          const rdy = world.y - prevWorldY;
+          this.dragging.lockAxis = pickLockAxis(dx, dy, rdx, rdy, this.dragging.lockAxis);
+          if (this.dragging.lockAxis === 'x') {
+            ny = origY;
+            this.axisGuide = { axis: 'x', x: origX, y: origY };
+          } else if (this.dragging.lockAxis === 'y') {
+            nx = origX;
+            this.axisGuide = { axis: 'y', x: origX, y: origY };
           }
+          // Axis-lock and snapping fight each other; skip snap while shift held.
+          this.snapGuides = [];
+        } else {
+          this.dragging.lockAxis = null;
+          this.axisGuide = null;
+          ({ x: nx, y: ny } = this.applySnap(layer.id, nx, ny));
         }
+        this.dragging.prevWorldX = world.x;
+        this.dragging.prevWorldY = world.y;
         setKeyframeAtCurrentFrame(layer.id, { x: nx, y: ny });
       } else {
         // Multi-target rigid translate.
@@ -266,9 +358,36 @@ export class ViewportRenderer {
         // the other is zeroed. Applied to the shared delta so every target
         // moves together on the same axis.
         if (e.shiftKey) {
-          if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
-          else dx = 0;
+          const rdx = world.x - this.dragging.prevWorldX;
+          const rdy = world.y - this.dragging.prevWorldY;
+          this.dragging.lockAxis = pickLockAxis(dx, dy, rdx, rdy, this.dragging.lockAxis);
+          if (this.dragging.lockAxis === 'x') {
+            dy = 0;
+            this.axisGuide = { axis: 'x', x: anchorX, y: anchorY };
+          } else if (this.dragging.lockAxis === 'y') {
+            dx = 0;
+            this.axisGuide = { axis: 'y', x: anchorX, y: anchorY };
+          }
+          this.snapGuides = [];
+        } else {
+          this.dragging.lockAxis = null;
+          this.axisGuide = null;
+          // Pick the primary (last-clicked) target to drive the snap; if it
+          // can't be found fall back to the first. Snap returns an adjusted
+          // (px, py) for that one ball, from which we derive a corrected
+          // (dx, dy) the whole group inherits.
+          const primaryId = selectedLayerId.value;
+          const primary = (primaryId && targets.find(t => t.layerId === primaryId)) || targets[0];
+          if (primary) {
+            const px0 = primary.origX + dx;
+            const py0 = primary.origY + dy;
+            const { x: px, y: py } = this.applySnap(primary.layerId, px0, py0);
+            dx = px - primary.origX;
+            dy = py - primary.origY;
+          }
         }
+        this.dragging.prevWorldX = world.x;
+        this.dragging.prevWorldY = world.y;
         const updates = new Map<string, { x: number; y: number }>();
         for (const t of targets) {
           updates.set(t.layerId, { x: t.origX + dx, y: t.origY + dy });
@@ -285,7 +404,71 @@ export class ViewportRenderer {
   private onPointerUp = (): void => {
     this.dragging = null;
     this.panning = false;
+    this.axisGuide = null;
+    this.snapGuides = [];
   };
+
+  /** Snap the proposed (nx, ny) for layer `draggedId` against every other
+   *  visible ball's center / left / right / top / bottom at the current
+   *  frame. Updates `this.snapGuides` to reflect which alignments fired.
+   *  Returns the adjusted position. Pure aside from the guide assignment. */
+  private applySnap(draggedId: string, nx: number, ny: number): { x: number; y: number } {
+    const threshold = SNAP_SCREEN_PX / this.cam.zoom;
+    const states = frameStates.value;
+
+    // Locate dragged ball's interpolated radius — needed because we snap
+    // its edges, not just its center.
+    let draggedR = 0;
+    for (const gs of states) {
+      const gd = project.value.groups.find(g => g.id === gs.groupId);
+      if (!gd) continue;
+      for (let i = 0; i < gd.circles.length; i++) {
+        if (gd.circles[i].id === draggedId && i < gs.circles.length) {
+          draggedR = gs.circles[i].r;
+          break;
+        }
+      }
+    }
+
+    // Collect candidate target positions across every OTHER visible ball.
+    const targetXs: number[] = [];
+    const targetYs: number[] = [];
+    for (const gs of states) {
+      if (!gs.visible) continue;
+      const gd = project.value.groups.find(g => g.id === gs.groupId);
+      if (!gd) continue;
+      for (let i = 0; i < gd.circles.length; i++) {
+        const lid = gd.circles[i].id;
+        if (lid === draggedId) continue;
+        if (i >= gs.circles.length) continue;
+        const c = gs.circles[i];
+        targetXs.push(c.x, c.x - c.r, c.x + c.r);
+        targetYs.push(c.y, c.y - c.r, c.y + c.r);
+      }
+    }
+
+    const guides: Array<{ axis: 'x' | 'y'; value: number }> = [];
+
+    if (targetXs.length) {
+      const sx = [nx, nx - draggedR, nx + draggedR];
+      const snap = findSnap(sx, targetXs, threshold);
+      if (snap) {
+        nx += snap.offset;
+        guides.push({ axis: 'y', value: snap.guideAt }); // vertical line at this X
+      }
+    }
+    if (targetYs.length) {
+      const sy = [ny, ny - draggedR, ny + draggedR];
+      const snap = findSnap(sy, targetYs, threshold);
+      if (snap) {
+        ny += snap.offset;
+        guides.push({ axis: 'x', value: snap.guideAt }); // horizontal line at this Y
+      }
+    }
+
+    this.snapGuides = guides;
+    return { x: nx, y: ny };
+  }
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
@@ -443,7 +626,7 @@ export class ViewportRenderer {
         const d = dist(c1, c2);
         const maxDist = maxConnectionDist(c1.r, c2.r);
         const breakZone = (c1.r + c2.r) * conn.breakZoneFactor;
-        const mb = metaball(c1, c2, conn.vFactor, conn.handleSize, conn.lineThickRatio);
+        const mb = metaball(c1, c2, conn.vFactor, conn.handleSize, conn.lineThickRatio, conn.proximityWeight ?? 0.7);
         if (mb) return { kind: 'bridge', mb };
         if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
           const breakT = Math.max(0, Math.min(1, (d - maxDist) / breakZone));
@@ -626,11 +809,24 @@ export class ViewportRenderer {
           // Redraw circles with slight expansion to cover seams
           this.drawCircle(ctx, { ...c1, r: c1.r + px }, blobColor);
           this.drawCircle(ctx, { ...c2, r: c2.r + px }, blobColor);
-          if (debug && rpt === 0) this.drawDebug(ctx, c1, c2, r.mb, letterFor(i), letterFor(j));
         } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
           this.drawConicalStub(ctx, c1, r.stub1, blobColor);
           this.drawConicalStub(ctx, c2, r.stub2, blobColor);
-          if (debug && rpt === 0) {
+        }
+      }
+
+      // ── Phase 3.5 (debug): bridge/stub overlays — lines, dots, labels.
+      // Runs AFTER every bridge has rendered so a later pair's circle fill
+      // can't cover an earlier pair's tangent lines (which used to leave
+      // only the last-drawn pair visible on hub circles like A).
+      if (debug && rpt === 0) {
+        for (let pi = 0; pi < renders.length; pi++) {
+          const r = renders[pi];
+          const [i, j] = pairs[pi];
+          const c1 = circles[i], c2 = circles[j];
+          if (r.kind === 'bridge' && r.mb) {
+            this.drawDebug(ctx, c1, c2, r.mb, letterFor(i), letterFor(j));
+          } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
             this.drawConicalDebug(ctx, c1, r.stub1, letterFor(i), letterFor(j));
             this.drawConicalDebug(ctx, c2, r.stub2, letterFor(j), letterFor(i));
           }
@@ -799,6 +995,63 @@ export class ViewportRenderer {
           }
         }
       }
+    }
+
+    // Render all queued debug labels. Doing this after every bridge has
+    // been drawn (a) puts labels on top of the metaball fills and (b)
+    // lets the flush stack labels that landed on the same merge point.
+    this.flushDebugLabels(ctx);
+
+    // Snap guides (drag without shift) — full-bleed dashed lines through
+    // each detected alignment. Drawn before the axis-lock guide so the
+    // accent line stays on top when both could fire.
+    if (this.snapGuides.length) {
+      const visL = (0 - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
+      const visR = (W - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
+      const visT = (0 - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
+      const visB = (H - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
+      const s = 1 / this.cam.zoom;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.lineWidth = 1 * s;
+      ctx.setLineDash([4 * s, 3 * s]);
+      ctx.beginPath();
+      for (const g of this.snapGuides) {
+        if (g.axis === 'x') {
+          ctx.moveTo(visL, g.value);
+          ctx.lineTo(visR, g.value);
+        } else {
+          ctx.moveTo(g.value, visT);
+          ctx.lineTo(g.value, visB);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Axis-lock guide (shift-drag) — drawn in world space across the
+    // visible area, dashed in the accent ink so it reads as an overlay
+    // rather than canvas geometry.
+    if (this.axisGuide) {
+      const visL = (0 - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
+      const visR = (W - W / 2) / this.cam.zoom + W / 2 - this.cam.x;
+      const visT = (0 - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
+      const visB = (H - H / 2) / this.cam.zoom + H / 2 - this.cam.y;
+      const s = 1 / this.cam.zoom;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 107, 53, 0.8)';
+      ctx.lineWidth = 1.25 * s;
+      ctx.setLineDash([5 * s, 4 * s]);
+      ctx.beginPath();
+      if (this.axisGuide.axis === 'x') {
+        ctx.moveTo(visL, this.axisGuide.y);
+        ctx.lineTo(visR, this.axisGuide.y);
+      } else {
+        ctx.moveTo(this.axisGuide.x, visT);
+        ctx.lineTo(this.axisGuide.x, visB);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Draw rulers in screen space (sticky to edges)
@@ -1149,14 +1402,68 @@ export class ViewportRenderer {
     ctx.stroke();
   }
 
-  /** Draw a small label near a point in world space */
-  private drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, offsetX = 6, offsetY = -6): void {
+  /** Buffered debug labels. Each `drawDebug` / `drawConicalDebug` call
+   *  pushes its labels here instead of rendering inline; once every
+   *  bridge has been drawn we run `flushDebugLabels` which dedupes labels
+   *  at the same point and stacks colliding text vertically. Without this
+   *  step a hub circle (e.g. A with 4 spokes) shows only one of each
+   *  pair of labels because `mergeTangents` puts adjacent pairs on the
+   *  exact same point and the later draw overwrites the earlier one. */
+  private pendingDebugLabels: Array<{ x: number; y: number; text: string; color: string; offsetX: number; offsetY: number }> = [];
+
+  private pushDebugLabel(text: string, x: number, y: number, color: string, offsetX = 6, offsetY = -6): void {
+    this.pendingDebugLabels.push({ x, y, text, color, offsetX, offsetY });
+  }
+
+  /** Render queued labels with collision handling. Labels at (very nearly)
+   *  the same world position are grouped; identical text within a group
+   *  is deduped (same letter from multiple pairs draws once); distinct
+   *  text is stacked vertically with `+` joiner so both names read. */
+  private flushDebugLabels(ctx: CanvasRenderingContext2D): void {
+    if (this.pendingDebugLabels.length === 0) return;
     const s = 1 / this.cam.zoom;
+    // Bucket size for "same point": ~3 world px feels right at typical zoom.
+    const BUCKET = 3;
+    const groups = new Map<string, typeof this.pendingDebugLabels>();
+    for (const lbl of this.pendingDebugLabels) {
+      // Round to bucket. Distinct color / offset still collapse if the
+      // physical points overlap — that's fine, they all read the same.
+      const key = `${Math.round(lbl.x / BUCKET)},${Math.round(lbl.y / BUCKET)},${lbl.color}`;
+      let arr = groups.get(key);
+      if (!arr) { arr = []; groups.set(key, arr); }
+      arr.push(lbl);
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'difference';
     ctx.font = `${9 * s}px "DM Mono"`;
-    ctx.fillStyle = color;
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'left';
-    ctx.fillText(text, x + offsetX * s, y + offsetY * s);
+
+    for (const arr of groups.values()) {
+      // Dedupe identical text within the group (same letter pushed by
+      // multiple pairs).
+      const seen = new Set<string>();
+      const uniq: typeof arr = [];
+      for (const l of arr) {
+        if (seen.has(l.text)) continue;
+        seen.add(l.text);
+        uniq.push(l);
+      }
+      const head = uniq[0];
+      ctx.fillStyle = head.color;
+      // Stack vertically with one line gap. The first label sits at the
+      // original offset; each subsequent label shifts up by ~10px so all
+      // members of the merge cluster remain readable.
+      const lineH = 10 * s;
+      for (let i = 0; i < uniq.length; i++) {
+        const l = uniq[i];
+        ctx.fillText(l.text, l.x + l.offsetX * s, l.y + l.offsetY * s - i * lineH);
+      }
+    }
+
+    ctx.restore();
+    this.pendingDebugLabels = [];
   }
 
   private drawDebug(ctx: CanvasRenderingContext2D, c1: Circle, c2: Circle, mb: MetaballResult, la: string, lb: string): void {
@@ -1187,29 +1494,30 @@ export class ViewportRenderer {
       ctx.setLineDash([3 / this.cam.zoom, 4 / this.cam.zoom]); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // Handle points + labels (handles belong to their adjacent tangent)
+    // Handle points (dots inline; labels deferred to flush).
     const handleLabels = [`${A}1h`, `${A}2h`, `${B}1h`, `${B}2h`];
     for (let i = 0; i < 4; i++) {
       const h = [h1, h2, h3, h4][i];
       ctx.beginPath(); ctx.arc(h.x, h.y, ps, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(78,205,196,0.9)'; ctx.fill();
-      this.drawLabel(ctx, handleLabels[i], h.x, h.y, 'rgba(78,205,196,0.7)');
+      this.pushDebugLabel(handleLabels[i], h.x, h.y, 'rgba(78,205,196,0.7)');
     }
 
-    // Tangent points + labels
+    // Tangent points (dots inline; labels deferred).
     const tangentLabels = [`${A}1`, `${A}2`, `${B}1`, `${B}2`];
     for (let i = 0; i < 4; i++) {
       const p = [p1, p2, p3, p4][i];
       ctx.beginPath(); ctx.arc(p.x, p.y, ps * 1.25, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,107,53,1)'; ctx.fill();
-      this.drawLabel(ctx, tangentLabels[i], p.x, p.y, 'rgba(255,107,53,0.8)');
+      this.pushDebugLabel(tangentLabels[i], p.x, p.y, 'rgba(255,107,53,0.8)');
     }
 
-    // Center dots + labels
+    // Center dots (labels deferred — same circle's letter is pushed by
+    // every pair it participates in; the flush dedupes).
     for (const [c, label] of [[c1, la], [c2, lb]] as [Circle, string][]) {
       ctx.beginPath(); ctx.arc(c.x, c.y, 2 / this.cam.zoom, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill();
-      this.drawLabel(ctx, label, c.x, c.y, 'rgba(255,255,255,0.5)', 6, 12);
+      this.pushDebugLabel(label, c.x, c.y, 'rgba(255,255,255,0.5)', 6, 12);
     }
 
     ctx.globalCompositeOperation = 'source-over';
@@ -1238,28 +1546,28 @@ export class ViewportRenderer {
       ctx.setLineDash([3 / this.cam.zoom, 4 / this.cam.zoom]); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // Handle points + labels
+    // Handle points (labels deferred to flush).
     const handles = [h1, h2, tipHandle1, tipHandle2];
     const hLabels = [`${S}1h`, `${S}2h`, `${S}t1h`, `${S}t2h`];
     for (let i = 0; i < handles.length; i++) {
       ctx.beginPath(); ctx.arc(handles[i].x, handles[i].y, ps, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(78,205,196,0.9)'; ctx.fill();
-      this.drawLabel(ctx, hLabels[i], handles[i].x, handles[i].y, 'rgba(78,205,196,0.7)');
+      this.pushDebugLabel(hLabels[i], handles[i].x, handles[i].y, 'rgba(78,205,196,0.7)');
     }
 
-    // Tangent points + labels
+    // Tangent points (labels deferred).
     const tangents = [p1, p2];
     const tLabels = [`${S}1`, `${S}2`];
     for (let i = 0; i < tangents.length; i++) {
       ctx.beginPath(); ctx.arc(tangents[i].x, tangents[i].y, ps * 1.3, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,107,53,1)'; ctx.fill();
-      this.drawLabel(ctx, tLabels[i], tangents[i].x, tangents[i].y, 'rgba(255,107,53,0.8)');
+      this.pushDebugLabel(tLabels[i], tangents[i].x, tangents[i].y, 'rgba(255,107,53,0.8)');
     }
 
-    // Tip point + label
+    // Tip point (label deferred).
     ctx.beginPath(); ctx.arc(tip.x, tip.y, ps * 1.3, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,230,109,1)'; ctx.fill();
-    this.drawLabel(ctx, `${S}t`, tip.x, tip.y, 'rgba(255,230,109,0.8)');
+    this.pushDebugLabel(`${S}t`, tip.x, tip.y, 'rgba(255,230,109,0.8)');
 
     // Center dot
     ctx.beginPath(); ctx.arc(circle.x, circle.y, 2 / this.cam.zoom, 0, Math.PI * 2);

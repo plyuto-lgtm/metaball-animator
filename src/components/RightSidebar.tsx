@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers, selectedMultiKeyframes } from '../model/store';
 import { KeyframeEditor, AlignmentButtons } from './KeyframeEditor';
 
 type Corner = 'rb' | 'rt' | 'lb' | 'lt';
@@ -131,6 +131,13 @@ export function RightSidebar() {
 function computeAlignLayerIds(): string[] | null {
   const effMulti = effectiveMultiLayers.value;
   if (effMulti.size >= 2) return Array.from(effMulti);
+
+  // Single layer with ≥2 of its OWN keyframes selected: still expose the
+  // rail — alignCircles routes to the per-keyframe path so distributing
+  // a single layer's keyframes works too.
+  if (selectedMultiKeyframes.value.size >= 2 && effMulti.size === 1) {
+    return Array.from(effMulti);
+  }
 
   const groupId = selectedGroupId.value;
   if (!groupId) return null;
