@@ -283,6 +283,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
               fontSize: 'var(--fs-xs)', color: 'var(--accent)',
               background: 'var(--accent-dim)',
               padding: '1px 5px', borderRadius: '2px',
+              border: '1px solid transparent',
               textTransform: 'uppercase', letterSpacing: '0.5px',
             }}>
               KF {frame}
@@ -307,14 +308,9 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
 
       <UIInput label="R" value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} inline />
 
-      {/* Alignment lives in its own floating card above this panel —
-          rendered by RightSidebar from `AlignmentButtons` directly. */}
-
-      {/* Relation — show when group has 2+ circles */}
-      {group.circles.length >= 2 && (
-        <RelationEditor layer={layer} group={group} />
-      )}
-
+      {/* Alignment + Relation editor both live in their own floating
+          cards above/around this panel — rendered by RightSidebar from
+          `AlignmentButtons` and `RelationEditor` directly. */}
     </div>
   );
 }
@@ -359,13 +355,13 @@ export function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
           visual weight so the panel doesn't look like a separate form. */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '2px' }}>
         <Btn mode="left" title="Align left" />
-        <Btn mode="center-h" title="Align center (horizontal)" />
+        <Btn mode="center-h" title="Align center" />
         <Btn mode="right" title="Align right" />
-        <Btn mode="distribute-h" title="Distribute horizontally (equal spacing)" disabled={!canDistribute} />
+        <Btn mode="distribute-h" title="Distribute horizontal" disabled={!canDistribute} />
         <Btn mode="top" title="Align top" />
-        <Btn mode="center-v" title="Align middle (vertical)" />
+        <Btn mode="center-v" title="Align middle" />
         <Btn mode="bottom" title="Align bottom" />
-        <Btn mode="distribute-v" title="Distribute vertically (equal spacing)" disabled={!canDistribute} />
+        <Btn mode="distribute-v" title="Distribute vertical" disabled={!canDistribute} />
       </div>
     </div>
   );
@@ -469,7 +465,11 @@ function AlignIcon({ mode }: { mode: AlignMode }) {
 
 // ─── Relation Editor (simple toggles) ───
 
-function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof project.value.groups[0] }) {
+/** Per-circle "Connects to" list. Lives in its own floating card on the
+ *  RightSidebar stack so it doesn't have to share scroll real estate
+ *  with the X/Y/R inputs. Borderless — the card chrome is supplied by
+ *  the host `.floating-panel` wrapper. */
+export function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof project.value.groups[0] }) {
   const rel = layer.relation;
   const otherCircles = group.circles.filter(c => c.id !== layer.id);
 
@@ -544,7 +544,6 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
 
   return (
     <div
-      style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', marginTop: '4px' }}
       onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
       onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
     >
@@ -555,7 +554,7 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
             onClick={(e) => { e.stopPropagation(); setAllTargets(true); }}
             disabled={allConnected}
             style={miniBtnStyle(allConnected)}
-            title="Connect to all circles"
+            title="Connect all"
           >
             All
           </button>
@@ -563,7 +562,7 @@ function RelationEditor({ layer, group }: { layer: CircleLayer; group: typeof pr
             onClick={(e) => { e.stopPropagation(); setAllTargets(false); }}
             disabled={noneConnected}
             style={miniBtnStyle(noneConnected)}
-            title="Disconnect from all circles"
+            title="Disconnect all"
           >
             None
           </button>

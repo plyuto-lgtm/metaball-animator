@@ -147,11 +147,11 @@ export function ExportModal({ onClose }: Props) {
           display: 'flex', flexDirection: 'column', gap: '12px',
         }}>
         <div style={{
-          fontSize: 'var(--fs-xl)',
+          fontSize: 20,
           color: 'var(--text-bright)',
           fontFamily: "'Instrument Serif', serif",
           lineHeight: 1,
-          marginBottom: '2px',
+          marginBottom: '4px',
         }}>
           Export
         </div>

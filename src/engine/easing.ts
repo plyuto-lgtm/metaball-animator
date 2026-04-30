@@ -125,7 +125,7 @@ export function evaluateEasing(config: EasingConfig, t: number): number {
     }
 
     case 'spring': {
-      const spring = config.spring ?? { stiffness: 180, damping: 12, mass: 1, velocity: 0 };
+      const spring = config.spring ?? { stiffness: 100, damping: 12, mass: 1, velocity: 0 };
       return evaluateSpring(spring, t);
     }
 
@@ -135,4 +135,4 @@ export function evaluateEasing(config: EasingConfig, t: number): number {
 }
 
 /** Default spring config */
-export const DEFAULT_SPRING = { stiffness: 180, damping: 12, mass: 1, velocity: 0 };
+export const DEFAULT_SPRING = { stiffness: 100, damping: 12, mass: 1, velocity: 0 };

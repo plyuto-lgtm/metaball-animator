@@ -605,6 +605,119 @@ export function flipSelectedSegment(): boolean {
   return true;
 }
 
+// ─── Stagger ───
+
+/** Effective keyframe selection = explicit kf-multi-set UNION the boundary
+ *  keyframes of each segment in the segment-multi-set. Selecting a segment
+ *  carries an implicit "both ends are selected" meaning, so consumers that
+ *  reason about kfs (stagger, future kf-batch ops) read this rather than
+ *  the raw kf set. */
+export const effectiveMultiKeyframes = computed<Set<string>>(() => {
+  const out = new Set(selectedMultiKeyframes.value);
+  const segs = selectedMultiSegments.value;
+  if (segs.size === 0) return out;
+  for (const key of segs) {
+    const [lid, idxStr] = key.split(':');
+    const segIdx = parseInt(idxStr, 10);
+    out.add(kfKey(lid, segIdx));
+    out.add(kfKey(lid, segIdx + 1));
+  }
+  return out;
+});
+
+/** True when the effective kf selection has 2+ anchors — the minimum
+ *  needed to redistribute by a gap. Reads `effectiveMultiKeyframes` so a
+ *  single segment selection (which implies 2 boundary kfs) already
+ *  qualifies. */
+export const canStagger = computed<boolean>(() => {
+  return effectiveMultiKeyframes.value.size >= 2;
+});
+
+/** Re-space the currently selected keyframes so they sit at
+ *  `anchor + i * gap`, where `anchor` is the frame of the earliest
+ *  selected kf and `i` is the order index after sorting by current frame
+ *  (with layer order as a tie-breaker — important when multiple items
+ *  share the same starting frame, the typical "stage from this moment"
+ *  use case). Segments are intentionally ignored: this acts only on
+ *  keyframe selection.
+ *
+ *  Corner cases handled:
+ *   • Clamps target frames to [0, duration]; collisions on the same layer
+ *     (a moved kf landing on an unmoved kf's frame) resolve with the moved
+ *     kf winning, since the user's intent is the new layout.
+ *   • Snapshots history once so the whole stagger is a single undo step.
+ *   • Clears multi-selection — the underlying kf indices may shift after
+ *     resorting, so showing stale highlights would be misleading. */
+export function staggerSelectedKeyframes(gap: number): boolean {
+  if (!Number.isFinite(gap)) return false;
+  const p = project.value;
+
+  type Target = { layerId: string; kfIdx: number };
+  const targets: Target[] = [];
+  for (const key of effectiveMultiKeyframes.value) {
+    const [lid, idxStr] = key.split(':');
+    targets.push({ layerId: lid, kfIdx: parseInt(idxStr, 10) });
+  }
+  if (targets.length < 2) return false;
+
+  const layerOrder = new Map<string, number>();
+  const layerById = new Map<string, CircleLayer>();
+  let order = 0;
+  for (const g of p.groups) for (const c of g.circles) {
+    layerOrder.set(c.id, order++);
+    layerById.set(c.id, c);
+  }
+
+  type Resolved = Target & { frame: number; layerOrder: number };
+  const resolved: Resolved[] = [];
+  for (const t of targets) {
+    const layer = layerById.get(t.layerId);
+    if (!layer) continue;
+    const kf = layer.keyframes[t.kfIdx];
+    if (!kf) continue;
+    resolved.push({ ...t, frame: kf.frame, layerOrder: layerOrder.get(t.layerId) ?? 0 });
+  }
+  if (resolved.length < 2) return false;
+
+  resolved.sort((a, b) => a.frame - b.frame || a.layerOrder - b.layerOrder);
+  const anchor = resolved[0].frame;
+  const dur = p.duration;
+
+  // layerId → (originalKfIdx → newFrame)
+  const moves = new Map<string, Map<number, number>>();
+  resolved.forEach((r, i) => {
+    const target = Math.max(0, Math.min(dur, Math.round(anchor + i * gap)));
+    let m = moves.get(r.layerId);
+    if (!m) { m = new Map(); moves.set(r.layerId, m); }
+    m.set(r.kfIdx, target);
+  });
+
+  pushSnapshot();
+
+  const groups = p.groups.map(g => ({
+    ...g,
+    circles: g.circles.map(c => {
+      const m = moves.get(c.id);
+      if (!m) return c;
+      // Apply new frames; dedupe collisions (moved kfs win over unmoved).
+      const byFrame = new Map<number, Keyframe>();
+      c.keyframes.forEach((kf, idx) => {
+        const newFrame = m.get(idx);
+        const wasMoved = newFrame !== undefined;
+        const next = wasMoved ? { ...kf, frame: newFrame } : kf;
+        const existing = byFrame.get(next.frame);
+        if (!existing || wasMoved) byFrame.set(next.frame, next);
+      });
+      const sorted = Array.from(byFrame.values()).sort((a, b) => a.frame - b.frame);
+      return { ...c, keyframes: sorted };
+    }),
+  }));
+
+  project.value = { ...p, groups };
+  clearMultiSelection();
+  return true;
+}
+
 // ─── Alignment ───
 
 export type AlignMode =
