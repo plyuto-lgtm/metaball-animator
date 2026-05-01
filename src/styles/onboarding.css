@@ -28,14 +28,19 @@
 .onb-backdrop-fill { fill: rgba(0, 0, 0, 0.85); }
 :root[data-theme="light"] .onb-backdrop-fill { fill: rgba(0, 0, 0, 0.1); }
 
-.onb-backdrop rect.onb-hole {
-  transition:
-    x 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    y 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    width 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    height 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    rx 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1));
+/* Static SVG-turbulence noise tiled over the muted areas. The mask
+ * (set inline on the element) clips it to outside the spotlight, the
+ * 10% alpha is baked into the colorMatrix so we don't need a separate
+ * opacity layer. */
+.onb-backdrop-blur {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='matrix' values='1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 0.2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  background-size: 200px 200px;
+  background-repeat: repeat;
 }
+
+/* Spotlight position/size snaps between steps — animating x/y/width/
+ * height on an SVG mask rect forces a full backdrop repaint each frame,
+ * which is heavy on weaker GPUs. Keep it instant. */
 
 /* Highlight ring — sibling div, transitions the same way as the hole. */
 .onb-ring {
@@ -47,12 +52,9 @@
     0 0 0 6px rgba(255, 122, 61, 0.18),
     0 8px 32px -4px rgba(0, 0, 0, 0.35);
   opacity: 0;
-  transition:
-    transform 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    width 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    height 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    border-radius 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
-    opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  /* Position/size snap — only opacity animates so the ring still fades
+   * in/out cleanly when the tour starts or ends. */
+  transition: opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 .onb-ring[data-visible="true"] { opacity: 1; }
 .onb-ring::before {
@@ -122,6 +124,13 @@
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 12px;
   box-shadow: var(--shadow-popover);
+  /* Fixed height — keeps the action row anchored at the same screen
+   * position regardless of step content. Flex column so the actions row
+   * pushes to the bottom (`margin-top: auto`), with shorter steps just
+   * leaving whitespace between body and actions. */
+  height: 390px;
+  display: flex;
+  flex-direction: column;
   opacity: 0;
   transform: scale(0.96) translateY(4px);
   transition:
@@ -234,6 +243,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  /* Pin to the bottom of the fixed-height card. The body above it grows
+   * to fill leftover space; shorter steps leave a clean gap. */
+  margin-top: auto;
 }
 
 .onb-skip {

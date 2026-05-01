@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { TourDemo } from './TourDemo';
 import { showEasingCurves, selectedGroupId, selectedLayerId, selectedSegmentIdx, project } from '../model/store';
@@ -264,8 +264,17 @@ export function Onboarding() {
   const [step, setStep] = useState(0);
   const [vis, setVis] = useState(false);
   const [tick, setTick] = useState(0); // re-measure on resize
-  const [cardSize, setCardSize] = useState({ w: 360, h: 240 });
+  // Default card dims must match the fixed CSS values (.onb-card height
+  // 390px, width 360px) so the initial render centers correctly without
+  // a one-frame jump from the prior 240 default.
+  const [cardSize, setCardSize] = useState({ w: 360, h: 390 });
   const active = onboardingActive.value;
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Lock the card's screen position to wherever the FIRST step centered it.
+  // Subsequent steps grow/shrink the card vertically from that anchor —
+  // height animates, top stays put. Reset when the tour closes so the
+  // next run re-measures from scratch.
+  const cardLockedRef = useRef(false);
 
   // Auto-start on first ever visit
   useEffect(() => {
@@ -276,7 +285,8 @@ export function Onboarding() {
     }
   }, []);
 
-  // Fade in/out
+  // Fade in/out. Also unlock the card's screen position so the next run
+  // can re-anchor on its own first-step measurement.
   useEffect(() => {
     if (active) {
       setStep(0);
@@ -284,6 +294,7 @@ export function Onboarding() {
       return () => clearTimeout(t);
     }
     setVis(false);
+    cardLockedRef.current = false;
   }, [active]);
 
   // Re-measure on resize
@@ -435,6 +446,22 @@ export function Onboarding() {
         />
       </svg>
 
+      {/* Static grain layer over the muted areas. Reuses the SVG mask
+          via `mask: url(#onb-mask)`. Noise is a CSS background-image
+          (see `.onb-backdrop-blur` in onboarding.css) — static, no
+          per-frame repaints. */}
+      <div
+        class="onb-backdrop-blur"
+        data-visible={vis}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          pointerEvents: 'none',
+          mask: 'url(#onb-mask)',
+          WebkitMask: 'url(#onb-mask)',
+        }}
+      />
+
       {pingPoints.map((p, i) => (
         <span
           class="onb-ping"
@@ -462,11 +489,16 @@ export function Onboarding() {
         class="onb-card"
         data-visible={vis}
         ref={(el) => {
+          cardRef.current = el;
           if (!el) return;
+          // Measure once per tour run; subsequent step changes only
+          // animate height, not top/left.
+          if (cardLockedRef.current) return;
           const r = el.getBoundingClientRect();
           const w = Math.round(r.width);
           const h = Math.round(r.height);
           if (w !== cardSize.w || h !== cardSize.h) setCardSize({ w, h });
+          cardLockedRef.current = true;
         }}
         style={{
           left: `${cardPos.left}px`,
