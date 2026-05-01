@@ -16,7 +16,7 @@ export function LayerList({ scrollRef, onScroll }: {
   const groups = project.value.groups;
 
   return (
-    <div class="layer-sidebar">
+    <div class="layer-sidebar" data-tour="layers">
       <div class="layer-sidebar-header" />
       <div class="layer-sidebar-scroll" ref={scrollRef} onScroll={onScroll}>
         {groups.map(group => (

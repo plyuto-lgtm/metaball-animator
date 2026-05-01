@@ -63,11 +63,11 @@ export function Timeline() {
   }, [height]);
 
   return (
-    <div class="timeline" style={{ height: `${height}px` }}>
+    <div class="timeline" data-tour="timeline" style={{ height: `${height}px` }}>
       {/* Height drag handle */}
       <div class="resize-handle-h" onPointerDown={onResizeHeight} />
       <PlaybackControls />
-      <div class={`timeline-body ${showEasingCurves.value ? 'easing-expanded' : ''}`}>
+      <div class={`timeline-body ${showEasingCurves.value ? 'easing-expanded' : ''}`} data-tour="tracks">
         <LayerList scrollRef={sidebarScrollRef} onScroll={onSidebarScroll} />
         <div class="track-area">
           <canvas ref={canvasRef} />

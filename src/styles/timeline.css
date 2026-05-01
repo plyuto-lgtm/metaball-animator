@@ -192,7 +192,30 @@
      with the divider the canvas draws at the ruler's lower edge. */
   height: 32px;
   flex-shrink: 0;
+  padding: 1px;
+  box-sizing: border-box;
   box-shadow: inset 0 -1px 0 var(--border);
+  /* Diagonal 1px stripes — marks the header as a non-track spacer so
+     the eye doesn't try to read content there. The pattern is clipped
+     to the content-box so the 1px padding stays bare on every edge. */
+  background-clip: content-box;
+  background-origin: content-box;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.05) 0,
+    rgba(255, 255, 255, 0.05) 1px,
+    transparent 1px,
+    transparent 5px
+  );
+}
+[data-theme="light"] .layer-sidebar-header {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.05) 0,
+    rgba(0, 0, 0, 0.05) 1px,
+    transparent 1px,
+    transparent 5px
+  );
 }
 
 .layer-group {
@@ -237,6 +260,7 @@
 }
 
 .layer-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -252,6 +276,25 @@
     height var(--dur-base) var(--ease-in-out),
     background var(--dur-press) var(--ease-out),
     color var(--dur-press) var(--ease-out);
+}
+
+/* Selection glow — a 32px-wide left-edge gradient that fades from a
+   lightly-tinted accent to transparent. Pairs with the orange stripe
+   below: stripe = exact marker, gradient = soft halo. */
+.layer-item.selected::before,
+.layer-item.multi-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 32px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 107, 53, 0.15) 0%,
+    rgba(255, 107, 53, 0) 100%
+  );
+  pointer-events: none;
 }
 
 .easing-expanded .layer-item {
