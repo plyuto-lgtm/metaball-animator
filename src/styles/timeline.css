@@ -34,7 +34,7 @@
   background: var(--bg-panel);
   color: var(--text);
   border: none;
-  outline: 0.5px solid var(--outline-panel);
+  outline: 1px solid var(--outline-panel);
   outline-offset: 0px;
   border-radius: 999px;
   font-family: "DM Mono", monospace;
@@ -50,6 +50,7 @@
     0 4px 12px rgba(0, 0, 0, 0.08);
   transition: background var(--dur-press) var(--ease-out),
               outline-color var(--dur-press) var(--ease-out),
+              color var(--dur-press) var(--ease-out),
               transform var(--dur-press) var(--ease-out),
               box-shadow var(--dur-press) var(--ease-out);
 }
@@ -291,7 +292,7 @@
   width: 32px;
   background: linear-gradient(
     to right,
-    rgba(255, 107, 53, 0.15) 0%,
+    rgba(255, 107, 53, 0.10) 0%,
     rgba(255, 107, 53, 0) 100%
   );
   pointer-events: none;

@@ -43,10 +43,10 @@ const btnVariants = {
     hoverBg: 'var(--fg-a-06)',
   },
   primary: {
-    color: 'var(--accent)',
+    color: '#fff',
     border: '1px solid var(--accent)',
-    background: 'var(--accent-dim)',
-    hoverBg: 'var(--accent-hover)',
+    background: 'var(--accent)',
+    hoverBg: 'var(--accent)',
   },
   danger: {
     color: 'var(--danger)',
@@ -160,6 +160,7 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
             boxShadow: 'var(--shadow-popover)',
             pointerEvents: 'none',
             zIndex: 1000,
+            animation: 'tooltip-enter 125ms cubic-bezier(0.23, 1, 0.32, 1) both',
           }}
         >{title}</span>
       )}
@@ -442,7 +443,6 @@ export function UIColorPicker({ color, onChange }: {
             letterSpacing: '0.5px',
             textTransform: 'uppercase',
             padding: '0 8px',
-            background: 'var(--fg-a-04)',
             color: 'var(--text)',
             outline: 'none',
             fontFamily: "'DM Mono', monospace",

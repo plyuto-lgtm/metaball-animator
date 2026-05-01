@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { TourDemo } from './TourDemo';
+import { Noise } from './Noise';
 import { showEasingCurves, selectedGroupId, selectedLayerId, selectedSegmentIdx, project } from '../model/store';
 
 /* First-run tour. Stages:
@@ -254,26 +255,8 @@ function findTargetRect(target: string | null): { rect: Rect; el: HTMLElement } 
 }
 
 /** Pick a card position that doesn't overlap the spotlight. */
-function placeCard(rect: Rect | null, vw: number, vh: number, cardW = 360, cardH = 240) {
-  if (!rect) {
-    return { left: vw / 2 - cardW / 2, top: vh / 2 - cardH / 2 };
-  }
-  const margin = 16;
-  // Prefer right of the target, then below, then left, then above.
-  const right = rect.x + rect.w + margin;
-  const below = rect.y + rect.h + margin;
-  if (right + cardW + margin <= vw) {
-    return { left: right, top: clamp(rect.y, margin, vh - cardH - margin) };
-  }
-  if (below + cardH + margin <= vh) {
-    return { left: clamp(rect.x, margin, vw - cardW - margin), top: below };
-  }
-  const leftSide = rect.x - cardW - margin;
-  if (leftSide >= margin) {
-    return { left: leftSide, top: clamp(rect.y, margin, vh - cardH - margin) };
-  }
-  const above = rect.y - cardH - margin;
-  return { left: clamp(rect.x, margin, vw - cardW - margin), top: Math.max(margin, above) };
+function placeCard(_rect: Rect | null, vw: number, vh: number, cardW = 360, cardH = 240) {
+  return { left: vw / 2 - cardW / 2, top: vh / 2 - cardH / 2 };
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -359,8 +342,8 @@ export function Onboarding() {
   // Padding & hole rounding adapt to target size. Small controls (a 32px
   // icon button) get a generous halo so they don't disappear into the
   // ring; large panels get a tight 3px bezel to hug the edge.
-  const isSmallTarget = !!rect && Math.min(rect.w, rect.h) < 60;
-  const pad = isSmallTarget ? 6 : 3;
+  const isSmallTarget = !!rect && rect.w < 80 && rect.h < 80;
+  const pad = isSmallTarget ? 6 : -2;
   const targetRadius = targetEl
     ? parseFloat(getComputedStyle(targetEl).borderTopLeftRadius) || 0
     : 0;
@@ -368,14 +351,39 @@ export function Onboarding() {
   // reads as an emphasis ring rather than a sharp rectangle.
   const holeR = isSmallTarget
     ? Math.max(targetRadius + pad, 10)
-    : targetRadius + pad;
-  const holeRect = rect ? {
-    x: rect.x - pad,
-    y: rect.y - pad,
-    w: rect.w + pad * 2,
-    h: rect.h + pad * 2,
-    r: holeR,
-  } : null;
+    : Math.max(targetRadius + pad, 8);
+  const isToolbar = STEPS[step]?.target === 'toolbar';
+  const isInspector = STEPS[step]?.target === 'right-sidebar';
+  const holeRect = rect ? (() => {
+    const vpMargin = 4;
+    let x = rect.x - pad;
+    let y = rect.y - pad;
+    let w = rect.w + pad * 2;
+    let h = rect.h + pad * 2;
+    if (isToolbar) {
+      const targetH = 40;
+      y = rect.y + (rect.h - targetH) / 2;
+      h = targetH;
+    }
+    if (isInspector) {
+      const out = 8;
+      x -= out;
+      y -= out;
+      w += out * 2;
+      h += out * 2;
+    }
+    const minX = vpMargin;
+    const minY = vpMargin;
+    const maxRight = vw - vpMargin;
+    const maxBottom = vh - vpMargin;
+    if (x < minX) { w -= (minX - x); x = minX; }
+    if (y < minY) { h -= (minY - y); y = minY; }
+    if (x + w > maxRight) w = maxRight - x;
+    if (y + h > maxBottom) h = maxBottom - y;
+    w = Math.max(0, w);
+    h = Math.max(0, h);
+    return { x, y, w, h, r: holeR };
+  })() : null;
 
   const cardPos = placeCard(holeRect, vw, vh, cardSize.w, cardSize.h);
   const isLast = step === STEPS.length - 1;
@@ -423,9 +431,16 @@ export function Onboarding() {
         </defs>
         <rect
           x={0} y={0} width={vw} height={vh}
-          fill="rgba(0, 0, 0, 0.85)"
+          class="onb-backdrop-fill"
           mask="url(#onb-mask)"
         />
+        <foreignObject
+          x={0} y={0} width={vw} height={vh}
+          mask="url(#onb-mask)"
+          style={{ pointerEvents: 'none' }}
+        >
+          <Noise patternAlpha={10} />
+        </foreignObject>
       </svg>
 
       {pingPoints.map((p, i) => (
@@ -441,6 +456,7 @@ export function Onboarding() {
         <div
           class="onb-ring"
           data-visible={vis}
+          data-small={isSmallTarget}
           style={{
             transform: `translate(${holeRect.x}px, ${holeRect.y}px)`,
             width: `${holeRect.w}px`,
@@ -465,12 +481,14 @@ export function Onboarding() {
           top: `${cardPos.top}px`,
         }}
       >
-        <div class="onb-dots" aria-hidden="true">
-          {STEPS.map((_, i) => (
-            <span class="onb-dot" data-active={i === step} />
-          ))}
+        <div class="onb-card-header">
+          <div class="onb-card-step">Step {step + 1} of {STEPS.length}</div>
+          <div class="onb-dots" aria-hidden="true">
+            {STEPS.map((_, i) => (
+              <span class="onb-dot" data-active={i === step} />
+            ))}
+          </div>
         </div>
-        <div class="onb-card-step">Step {step + 1} of {STEPS.length}</div>
         <h3 class="onb-card-title">{current.title}</h3>
         {current.demo && <TourDemo kind={current.demo} />}
         <p class="onb-card-body">{current.body}</p>

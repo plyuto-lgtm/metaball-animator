@@ -431,6 +431,7 @@ function ThemeSegment() {
           return (
             <button
               key={opt.value}
+              class="ui-btn"
               onClick={() => setTheme(opt.value)}
               style={{
                 flex: 1,
@@ -445,7 +446,6 @@ function ThemeSegment() {
                 textTransform: 'uppercase',
                 letterSpacing: '0.5px',
                 cursor: 'pointer',
-                transition: 'background 0.15s, color 0.15s',
               }}
             >{opt.label}</button>
           );

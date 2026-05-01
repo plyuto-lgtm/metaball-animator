@@ -2,10 +2,10 @@
 
 :root {
   /* ── Dark theme (default) ── */
-  --bg: #0a0a0b;
-  --bg-panel: #111113;
-  --bg-panel-glass: rgba(17, 17, 19, 0.75);
-  --bg-track: #0d0d0e;
+  --bg: #121214;
+  --bg-panel: #18181b;
+  --bg-panel-glass: rgba(24, 24, 27, 0.75);
+  --bg-track: #151517;
   --border: rgba(255,255,255,0.06);
   --border-strong: rgba(255,255,255,0.12);
   /* Hairline outline for floating surfaces (dropdowns, popovers, modal
@@ -250,6 +250,11 @@ input[type="number"]::-webkit-outer-spin-button {
 input[type="number"]:focus,
 input[type="text"]:focus {
   border-color: var(--accent);
+}
+
+@keyframes tooltip-enter {
+  from { opacity: 0; transform: translateX(-50%) scale(0.95); }
+  to   { opacity: 1; transform: translateX(-50%) scale(1); }
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }

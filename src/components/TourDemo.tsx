@@ -114,9 +114,6 @@ function EasingDemo() {
 
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
-      {/* Grid */}
-      <rect x={padX} y={padY} width={innerW} height={innerH}
-        fill="none" stroke="var(--border, rgba(0,0,0,0.08))" strokeWidth="1" />
       {/* Playhead */}
       <line x1={x} y1={padY} x2={x} y2={padY + innerH}
         stroke="var(--accent, #ff7a3d)" strokeWidth="1" opacity="0.35" />
@@ -160,13 +157,11 @@ function FlipDemo() {
   const dotY = padY + (1 - fn(u)) * innerH;
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
-      <rect x={padX} y={padY} width={innerW} height={innerH}
-        fill="none" stroke="var(--border, rgba(0,0,0,0.08))" strokeWidth="1" />
       <path d={path.join(' ')} fill="none"
         stroke="var(--accent, #ff6b35)" strokeWidth="1.75"
         style={{ transition: 'd 200ms ease' }} />
       <circle cx={dotX} cy={dotY} r="3.5" fill="var(--accent, #ff6b35)" />
-      <text x={W - padX} y={padY + 12} textAnchor="end"
+      <text x={W - padX} y={padY + innerH - 4} textAnchor="end"
         font-size="9" fill="var(--text-dim, #888)"
         font-family="'DM Mono', monospace" letter-spacing="0.5">
         {flipped ? 'FLIPPED' : 'FORWARD'}
@@ -188,7 +183,7 @@ function KeyframesDemo() {
   const px = padX + t * innerW;
 
   const keys = [0, 0.5, 1];
-  const ballPositions = [padX + 20, W / 2, W - padX - 20];
+  const ballPositions = [padX, W / 2, W - padX];
   // Find which segment we're in
   const segIdx = t < 0.5 ? 0 : 1;
   const segT = segIdx === 0 ? t / 0.5 : (t - 0.5) / 0.5;

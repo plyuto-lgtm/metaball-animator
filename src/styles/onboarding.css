@@ -25,6 +25,9 @@
 }
 .onb-backdrop[data-visible="true"] { opacity: 1; }
 
+.onb-backdrop-fill { fill: rgba(0, 0, 0, 0.85); }
+:root[data-theme="light"] .onb-backdrop-fill { fill: rgba(0, 0, 0, 0.1); }
+
 .onb-backdrop rect.onb-hole {
   transition:
     x 420ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)),
@@ -59,8 +62,10 @@
   border-radius: inherit;
   border: 2px solid var(--accent, #ff7a3d);
   opacity: 0;
-  animation: onb-ring-pulse 2400ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
   pointer-events: none;
+}
+.onb-ring[data-small="true"]::before {
+  animation: onb-ring-pulse 2400ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 @keyframes onb-ring-pulse {
   0%   { transform: scale(1);    opacity: 0.55; }
@@ -114,20 +119,29 @@
   padding: 18px 20px 16px;
   background: var(--bg-panel);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 12px;
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.25),
-    0 12px 40px -8px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-popover);
   opacity: 0;
   transform: scale(0.96) translateY(4px);
   transition:
     opacity 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
     transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
+:root[data-theme="light"] .onb-card {
+  border-color: rgba(0, 0, 0, 0.15);
+}
 .onb-card[data-visible="true"] {
   opacity: 1;
   transform: scale(1) translateY(0);
+}
+
+.onb-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
 }
 
 .onb-card-step {
@@ -136,7 +150,6 @@
   letter-spacing: 0.8px;
   text-transform: uppercase;
   color: var(--text-dim);
-  margin-bottom: 6px;
 }
 
 .onb-card-title {
@@ -233,7 +246,10 @@
   padding: 4px 2px;
   transition: color 140ms ease;
 }
-.onb-skip:hover { color: var(--text-bright); }
+@media (hover: hover) and (pointer: fine) {
+  .onb-skip:hover { color: var(--text-bright); }
+}
+.onb-skip:active { transform: scale(0.97); }
 
 .onb-card-nav {
   display: flex;
@@ -255,7 +271,14 @@
     background-color 140ms ease,
     border-color 140ms ease;
 }
-.onb-btn:hover { background: var(--fg-a-04); border-color: var(--border-strong); }
+@media (hover: hover) and (pointer: fine) {
+  .onb-btn:not(.onb-btn--primary):hover {
+    background: var(--fg-a-04);
+    border-color: var(--border-strong);
+  }
+  .onb-btn--primary:hover { filter: brightness(1.08); }
+}
+.onb-btn { transition: transform 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 140ms ease, border-color 140ms ease, filter 140ms ease; }
 .onb-btn:active { transform: scale(0.97); }
 .onb-btn:disabled { opacity: 0.4; cursor: default; }
 
@@ -264,17 +287,11 @@
   border-color: var(--accent, #ff6b35);
   color: #fff;
 }
-.onb-btn--primary:hover {
-  background: var(--accent, #ff6b35);
-  border-color: var(--accent, #ff6b35);
-  filter: brightness(1.08);
-}
 
 /* Progress dots */
 .onb-dots {
   display: flex;
   gap: 4px;
-  margin-bottom: 12px;
 }
 .onb-dot {
   width: 5px;
