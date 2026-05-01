@@ -27,7 +27,7 @@ export function Viewport() {
   }, []);
 
   return (
-    <div class="viewport-container">
+    <div class="viewport-container" data-tour="viewport">
       <canvas ref={canvasRef} />
       <button
         class="viewport-add-floating"

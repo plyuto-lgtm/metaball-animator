@@ -158,10 +158,19 @@ export class ViewportRenderer {
   // Multiple guides can be active (e.g. an X-snap + a Y-snap firing
   // together). Cleared on pointer-up or when no candidate is in range.
   private snapGuides: Array<{ axis: 'x' | 'y'; value: number }> = [];
+  // Track last-seen project canvas dimensions so we can keep the visual
+  // centre fixed when the user changes width/height — the canvas rect is
+  // anchored at world (0,0), so we shift the camera by half the delta to
+  // make it appear to grow/shrink from its own centre.
+  private prevVpW = 0;
+  private prevVpH = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    const vp0 = project.value.viewport;
+    this.prevVpW = vp0.width;
+    this.prevVpH = vp0.height;
     // Queue a fit-to-viewport + centre command BEFORE the first resize so
     // the very first render picks it up — otherwise the user sees one
     // frame at the raw camera defaults before the fit lands.
@@ -174,6 +183,15 @@ export class ViewportRenderer {
   resize(): void {
     this.dpr = window.devicePixelRatio || 1;
     const rect = this.canvas.getBoundingClientRect();
+    // Shift camera by half the delta of the viewport element's size so
+    // the project canvas stays anchored to the visible centre when the
+    // browser window (or surrounding panels) resize.
+    const prevW = this.width;
+    const prevH = this.height;
+    if (prevW && prevH) {
+      this.cam.x += (rect.width - prevW) / 2;
+      this.cam.y += (rect.height - prevH) / 2;
+    }
     this.width = rect.width;
     this.height = rect.height;
     const pxW = Math.round(this.width * this.dpr);
@@ -536,6 +554,22 @@ export class ViewportRenderer {
         this.cam.x = W / 2 - vp.width / 2;
         this.cam.y = H / 2 - vp.height / 2;
       }
+      this.clampCam();
+    }
+
+    // When the project canvas dimensions change, re-fit and recenter so
+    // the canvas stays centered in the viewport at a "fit" zoom — this
+    // makes the rect appear to grow/shrink symmetrically from its centre.
+    const vpNow = project.value.viewport;
+    if (vpNow.width !== this.prevVpW || vpNow.height !== this.prevVpH) {
+      this.prevVpW = vpNow.width;
+      this.prevVpH = vpNow.height;
+      const padFactor = 0.9;
+      const zx = (W * padFactor) / vpNow.width;
+      const zy = (H * padFactor) / vpNow.height;
+      this.cam.zoom = Math.min(zx, zy);
+      this.cam.x = W / 2 - vpNow.width / 2;
+      this.cam.y = H / 2 - vpNow.height / 2;
       this.clampCam();
     }
 

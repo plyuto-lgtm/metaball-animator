@@ -33,19 +33,23 @@ const ArrowD = <Arrow dir="down" />;
 function Kbd({ children, dark }: { children: any; dark?: boolean }) {
   // Neutral grays — the project's --text/--text-dim tokens carry a warm
   // tint that doesn't match the rest of the chrome here. Hex values stay
-  // theme-stable: light Kbds live on dark text, dark Kbds on light text.
+  // theme-stable.
+  //
+  // Dark mode: stay in the gray family with a white glyph (a "key on a
+  // mech keyboard" look). Inactive = mid-gray, active = brighter gray.
+  // Light mode: the existing inversion still reads best — dark glyph on
+  // a gray pill or dark pill on white.
   const isDark = resolvedTheme.value === 'dark';
-  const inactive = '#8a8a8a';
-  const active = isDark ? '#e5e5e5' : '#1a1a1a';
-  const fg = dark
-    ? (isDark ? '#1a1a1a' : '#ffffff')
-    : (isDark ? '#1a1a1a' : '#ffffff');
+  const bg = isDark
+    ? (dark ? '#3a3a3a' : '#222224')
+    : (dark ? '#1a1a1a' : '#8a8a8a');
+  const fg = isDark ? '#ffffff' : '#ffffff';
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       minWidth: 22, height: 20,
       padding: '0 6px',
-      background: dark ? active : inactive,
+      background: bg,
       color: fg,
       transition: 'background 0.6s ease, color 0.6s ease',
       borderRadius: 4,

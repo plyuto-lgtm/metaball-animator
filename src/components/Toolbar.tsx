@@ -10,6 +10,7 @@ import { UIButton, UIToggle } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
 import { themeChoice, setTheme, resolvedTheme, type ThemeChoice } from '../model/theme';
 import { ShortcutsModal } from './ShortcutsModal';
+import { startOnboarding } from './Onboarding';
 
 interface Props {
   onExport: () => void;
@@ -20,7 +21,7 @@ export function Toolbar({ onExport }: Props) {
 
   return (
     <>
-      <div class="toolbar">
+      <div class="toolbar" data-tour="toolbar">
         {/* ── Identity + menus ── */}
         <span class="project-name">{project.value.name}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginLeft: '6px' }}>
@@ -57,7 +58,7 @@ export function Toolbar({ onExport }: Props) {
         {sep}
 
         {/* ── Primary action: Export ── */}
-        <UIButton variant="primary" onClick={onExport}><Download width={16} height={16} /> Export</UIButton>
+        <UIButton variant="primary" onClick={onExport} title="Export" noTooltip><Download width={16} height={16} /> Export</UIButton>
       </div>
     </>
   );
@@ -121,21 +122,20 @@ function AboutMenu() {
             {/* Hairline separator + Shortcuts row — styled as an inline link
                 so it sits inside the About card without the heavier dropdown
                 hover-row treatment. */}
-            <div style={{ height: 1, background: 'var(--border)', margin: '2px -12px' }} />
+          </div>
+          <div class="dropdown-sep" style={{ margin: '8px -12px 0' }} />
+          <div style={{ margin: '0 -12px -12px', padding: '4px' }}>
             <button
+              class="dropdown-item"
               onClick={() => { setOpen(false); setShowShortcuts(true); }}
-              style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                background: 'transparent', border: 'none', padding: '4px 0',
-                color: 'var(--text-bright)', cursor: 'pointer',
-                fontFamily: 'inherit', fontSize: 'var(--fs-md)',
-                textAlign: 'left',
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = 'var(--accent)'; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = 'var(--text-bright)'; }}
             >
-              <span>Shortcuts</span>
-              <NavArrowRight width={14} height={14} />
+              Shortcuts
+            </button>
+            <button
+              class="dropdown-item"
+              onClick={() => { setOpen(false); startOnboarding(); }}
+            >
+              Tutorial
             </button>
           </div>
         </div>
