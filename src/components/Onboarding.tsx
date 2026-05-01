@@ -1,7 +1,6 @@
 import { useEffect, useState, useMemo } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { TourDemo } from './TourDemo';
-import { Noise } from './Noise';
 import { showEasingCurves, selectedGroupId, selectedLayerId, selectedSegmentIdx, project } from '../model/store';
 
 /* First-run tour. Stages:
@@ -434,13 +433,6 @@ export function Onboarding() {
           class="onb-backdrop-fill"
           mask="url(#onb-mask)"
         />
-        <foreignObject
-          x={0} y={0} width={vw} height={vh}
-          mask="url(#onb-mask)"
-          style={{ pointerEvents: 'none' }}
-        >
-          <Noise patternAlpha={10} />
-        </foreignObject>
       </svg>
 
       {pingPoints.map((p, i) => (
