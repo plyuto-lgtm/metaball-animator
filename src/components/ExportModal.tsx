@@ -96,7 +96,7 @@ export function ExportModal({ onClose }: Props) {
       } else if (format === 'svg') {
         const f = clampFrame(scaledProj, frameNum);
         const svg = exportSVG(scaledProj, f);
-        downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${baseName}.frame${f}.svg`);
+        downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${baseName}-@${scale}-fr${f}.svg`);
       } else if (format === 'video') {
         const bps = bitrateFor(scaledProj.viewport.width, scaledProj.viewport.height, fps, quality);
         const { blob, ext } = await exportVideo(scaledProj, {
@@ -105,7 +105,8 @@ export function ExportModal({ onClose }: Props) {
           videoBitsPerSecond: bps,
           onProgress: setProgress,
         });
-        downloadBlob(blob, `${baseName}.${ext}`);
+        const qLetter = quality.charAt(0).toUpperCase(); // 'low' → 'L'
+        downloadBlob(blob, `${baseName}-@${scale}-${fps}-${qLetter}.${ext}`);
       }
       onClose();
     } catch (err) {
@@ -167,7 +168,14 @@ export function ExportModal({ onClose }: Props) {
 
         <Field label="Scale">
           <Segmented
-            options={SCALE_OPTIONS.map(s => ({ id: String(s), label: `${s}×` }))}
+            // Encoders choke on 4× canvas at 120 fps (the bitrate × pixel
+            // budget pushes past what MediaRecorder hardware paths can
+            // sustain), so we lock that combo out at the UI level.
+            options={SCALE_OPTIONS.map(s => ({
+              id: String(s),
+              label: String(s),
+              disabled: format === 'video' && s === 4 && fps === 120,
+            }))}
             value={String(scale)}
             onChange={(v) => setScale(Number(v))}
           />
@@ -176,7 +184,11 @@ export function ExportModal({ onClose }: Props) {
         {showFramerate && (
           <Field label="Framerate">
             <Segmented
-              options={FPS_OPTIONS.map(f => ({ id: String(f), label: String(f) }))}
+              options={FPS_OPTIONS.map(f => ({
+                id: String(f),
+                label: String(f),
+                disabled: format === 'video' && f === 120 && scale === 4,
+              }))}
               value={String(fps)}
               onChange={(v) => setFps(Number(v))}
             />
@@ -207,19 +219,6 @@ export function ExportModal({ onClose }: Props) {
           </Field>
         )}
 
-        {exporting && format === 'video' && (
-          <div style={{
-            height: 4, borderRadius: 2, background: 'var(--fg-a-06)', overflow: 'hidden',
-          }}>
-            <div style={{
-              width: `${Math.round(progress * 100)}%`,
-              height: '100%',
-              background: 'var(--accent)',
-              transition: 'width 0.12s ease-out',
-            }} />
-          </div>
-        )}
-
         {/* Footer row — inset under the form field column so the
             action cluster (and size readout when present) aligns with
             the controls above. Mirrors the 30% label slot from
@@ -228,17 +227,23 @@ export function ExportModal({ onClose }: Props) {
           display: 'flex', alignItems: 'center', gap: '8px',
           marginTop: '4px',
         }}>
-          <div style={{ flexBasis: '30%', flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {/* Estimated size sits in the 30% label column so it lines up
+              with the form labels above (FORMAT, SCALE, …). When there's
+              no estimate (non-video formats) the column stays empty as a
+              spacer to keep the action cluster aligned. */}
+          <div style={{
+            flexBasis: '30%',
+            flexShrink: 0,
+            fontSize: 'var(--fs-sm)',
+            color: 'var(--text-dim)',
+          }}>
             {showQuality && (
-              <span style={{
-                fontSize: 'var(--fs-sm)',
-                color: 'var(--text-dim)',
-                flexShrink: 0,
-              }}>
+              <>
                 ~ <span style={{ color: 'var(--text)' }}>{formatSize(videoSize)}</span>
-              </span>
+              </>
             )}
+          </div>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
             {/* Cancel / Download — raw <button> with `.ui-btn` so the
                 global press-scale + transition tokens apply. UIButton
                 wraps in an inline-flex span which fights `flex: 1`
@@ -255,19 +260,48 @@ export function ExportModal({ onClose }: Props) {
             >
               Cancel
             </button>
+            {/* Primary CTA. During export this same button transforms
+                into the progress indicator: the accent fill grows
+                left-to-right with `progress`, and the label is replaced
+                by the percent so the button doubles as the progress
+                meter (no separate bar above the row). */}
             <button
               class="ui-btn"
               onClick={doExport}
               disabled={exporting || formatDisabled}
-              style={btnPrimary(exporting || formatDisabled)}
-              onMouseEnter={(e) => { if (!exporting && !formatDisabled) (e.currentTarget as HTMLElement).style.background = 'var(--accent-hover)'; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--accent-dim)'; }}
+              style={{
+                ...btnPrimary(exporting || formatDisabled),
+                ...(exporting && format === 'video' ? {
+                  background: '#3a3a3a',
+                  borderColor: '#3a3a3a',
+                  color: '#fff',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  opacity: 1,
+                } : {}),
+              }}
+              onMouseEnter={(e) => { if (!exporting && !formatDisabled) (e.currentTarget as HTMLElement).style.filter = 'brightness(1.08)'; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.filter = ''; }}
             >
-              {exporting
-                ? format === 'video'
-                  ? `Rendering ${Math.round(progress * 100)}%`
-                  : 'Exporting…'
-                : 'Download'}
+              {exporting && format === 'video' && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    left: 0, top: 0, bottom: 0,
+                    width: `${Math.round(progress * 100)}%`,
+                    background: 'var(--accent)',
+                    transition: 'width 150ms cubic-bezier(0.23, 1, 0.32, 1)',
+                  }}
+                />
+              )}
+              <span style={{ position: 'relative', zIndex: 1 }}>
+                {exporting
+                  ? format === 'video'
+                    ? `${Math.round(progress * 100)}%`
+                    : 'Exporting…'
+                  : 'Download'}
+              </span>
             </button>
           </div>
         </div>
@@ -305,7 +339,7 @@ function Field({ label, children }: { label: string; children: any }) {
  *  dark mode that same `--bg-panel` value blends with the modal, so we
  *  switch to the accent-dim treatment for legible selection. */
 function Segmented<T extends string>({ options, value, onChange }: {
-  options: { id: T; label: string }[];
+  options: { id: T; label: string; disabled?: boolean }[];
   value: T;
   onChange: (id: T) => void;
 }) {
@@ -324,11 +358,13 @@ function Segmented<T extends string>({ options, value, onChange }: {
     }}>
       {options.map(opt => {
         const selected = value === opt.id;
+        const disabled = !!opt.disabled;
         return (
           <button
             key={opt.id}
             class="ui-btn"
-            onClick={() => onChange(opt.id)}
+            disabled={disabled}
+            onClick={() => { if (!disabled) onChange(opt.id); }}
             style={{
               flex: 1,
               height: 24,
@@ -337,7 +373,8 @@ function Segmented<T extends string>({ options, value, onChange }: {
               background: selected ? selBg : 'transparent',
               color: selected ? selColor : 'var(--text)',
               fontSize: 'var(--fs-sm)',
-              cursor: 'pointer',
+              cursor: disabled ? 'default' : 'pointer',
+              opacity: disabled ? 0.35 : 1,
               boxShadow: selected ? selShadow : 'none',
             }}
           >
@@ -375,7 +412,7 @@ function FormatDropdown({ value, onChange, videoBadge, videoSupported }: {
 
   const options: { id: Format; disabled?: boolean; badge?: string }[] = [
     { id: 'custom' },
-    { id: 'lottie' },
+    { id: 'lottie', badge: 'BETA' },
     { id: 'svg' },
     { id: 'video', disabled: !videoSupported, badge: videoBadge ?? undefined },
   ];
@@ -530,9 +567,9 @@ function btnSecondary(disabled: boolean): Record<string, string | number> {
 function btnPrimary(disabled: boolean): Record<string, string | number> {
   return {
     ...btnBase(disabled),
-    color: 'var(--accent)',
+    color: '#fff',
     border: '1px solid var(--accent)',
-    background: 'var(--accent-dim)',
+    background: 'var(--accent)',
     opacity: disabled ? 0.6 : 1,
   };
 }
