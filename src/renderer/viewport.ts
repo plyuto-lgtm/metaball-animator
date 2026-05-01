@@ -97,8 +97,12 @@ function themeColors() {
     corner: light ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.2)',
     // Rulers: plain white in light (no cream tint) to match the clean
     // document look; keep the semi-opaque near-black in dark.
-    rulerBg: light ? 'rgba(255,255,255,0.92)' : 'rgba(10,10,11,0.85)',
-    rulerBgCorner: light ? 'rgba(255,255,255,0.98)' : 'rgba(10,10,11,0.9)',
+    rulerBg: 'rgba(255,255,255,0.50)',
+    rulerBgCorner: 'rgba(255,255,255,0.60)',
+    // Solid base painted under the blurred copy so the blur's faded
+    // edges (kernel sampling beyond canvas bounds) compose on a clean
+    // surface instead of mixing with the sharp original underneath.
+    rulerBase: light ? '#FBFAF7' : '#121214',
     rulerBorder: light ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.06)',
     tickMajor: light ? 'rgba(0,0,0,0.40)' : 'rgba(255,255,255,0.25)',
     tickMinor: light ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.08)',
@@ -114,6 +118,9 @@ export class ViewportRenderer {
   height = 0;
   dpr = 1;
   private rafId = 0;
+  // Reused offscreen canvas for ruler backdrop-blur. Allocating once and
+  // reusing avoids per-frame GC pressure from temporary canvases.
+  private rulerBlurCanvas: HTMLCanvasElement | null = null;
 
   // Interaction state
   //
@@ -159,10 +166,19 @@ export class ViewportRenderer {
   // Multiple guides can be active (e.g. an X-snap + a Y-snap firing
   // together). Cleared on pointer-up or when no candidate is in range.
   private snapGuides: Array<{ axis: 'x' | 'y'; value: number }> = [];
+  // Track last-seen project canvas dimensions so we can keep the visual
+  // centre fixed when the user changes width/height — the canvas rect is
+  // anchored at world (0,0), so we shift the camera by half the delta to
+  // make it appear to grow/shrink from its own centre.
+  private prevVpW = 0;
+  private prevVpH = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    const vp0 = project.value.viewport;
+    this.prevVpW = vp0.width;
+    this.prevVpH = vp0.height;
     // Queue a fit-to-viewport + centre command BEFORE the first resize so
     // the very first render picks it up — otherwise the user sees one
     // frame at the raw camera defaults before the fit lands.
@@ -175,6 +191,15 @@ export class ViewportRenderer {
   resize(): void {
     this.dpr = window.devicePixelRatio || 1;
     const rect = this.canvas.getBoundingClientRect();
+    // Shift camera by half the delta of the viewport element's size so
+    // the project canvas stays anchored to the visible centre when the
+    // browser window (or surrounding panels) resize.
+    const prevW = this.width;
+    const prevH = this.height;
+    if (prevW && prevH) {
+      this.cam.x += (rect.width - prevW) / 2;
+      this.cam.y += (rect.height - prevH) / 2;
+    }
     this.width = rect.width;
     this.height = rect.height;
     const pxW = Math.round(this.width * this.dpr);
@@ -548,6 +573,22 @@ export class ViewportRenderer {
         this.cam.x = W / 2 - vp.width / 2;
         this.cam.y = H / 2 - vp.height / 2;
       }
+      this.clampCam();
+    }
+
+    // When the project canvas dimensions change, re-fit and recenter so
+    // the canvas stays centered in the viewport at a "fit" zoom — this
+    // makes the rect appear to grow/shrink symmetrically from its centre.
+    const vpNow = project.value.viewport;
+    if (vpNow.width !== this.prevVpW || vpNow.height !== this.prevVpH) {
+      this.prevVpW = vpNow.width;
+      this.prevVpH = vpNow.height;
+      const padFactor = 0.9;
+      const zx = (W * padFactor) / vpNow.width;
+      const zy = (H * padFactor) / vpNow.height;
+      this.cam.zoom = Math.min(zx, zy);
+      this.cam.x = W / 2 - vpNow.width / 2;
+      this.cam.y = H / 2 - vpNow.height / 2;
       this.clampCam();
     }
 
@@ -1097,13 +1138,24 @@ export class ViewportRenderer {
     const gx0 = Math.floor(visL / gridSize) * gridSize;
     const gy0 = Math.floor(visT / gridSize) * gridSize;
 
+    // Alternate solid / dashed every other gridline. Pattern is
+    // anchored to world coordinates (multiples of gridSize from origin)
+    // so the rhythm stays stable while panning. Dash length scales
+    // inversely with zoom so dashes read consistently at any zoom.
+    const dash = [4 / this.cam.zoom, 4 / this.cam.zoom];
+    const solid: number[] = [];
     const drawLines = () => {
       for (let x = gx0; x <= visR; x += gridSize) {
+        const idx = Math.round(x / gridSize);
+        ctx.setLineDash(idx % 2 === 0 ? solid : dash);
         ctx.beginPath(); ctx.moveTo(x, visT); ctx.lineTo(x, visB); ctx.stroke();
       }
       for (let y = gy0; y <= visB; y += gridSize) {
+        const idx = Math.round(y / gridSize);
+        ctx.setLineDash(idx % 2 === 0 ? solid : dash);
         ctx.beginPath(); ctx.moveTo(visL, y); ctx.lineTo(visR, y); ctx.stroke();
       }
+      ctx.setLineDash(solid);
     };
 
     // ── Pass 1: grid OUTSIDE the project canvas — extra-faint.
@@ -1212,12 +1264,46 @@ export class ViewportRenderer {
     const worldB = screenToWorld(0, H, this.cam, W, H).y;
 
     const tc = themeColors();
-    // Ruler backgrounds
+
+    // ── Backdrop blur ──
+    // Canvas has no native CSS-style backdrop-filter, so we fake it: copy
+    // the already-drawn canvas content into an offscreen buffer with
+    // ctx.filter = 'blur(...)', then paint the blurred copy back into the
+    // ruler strips. The 20%-alpha bg fill below tints what we just blurred,
+    // giving the rulers a frosted-glass look over the grid + content behind.
+    if (!this.rulerBlurCanvas) this.rulerBlurCanvas = document.createElement('canvas');
+    const blurEl = this.rulerBlurCanvas;
+    if (blurEl.width !== W || blurEl.height !== H) {
+      blurEl.width = W;
+      blurEl.height = H;
+    }
+    const bctx = blurEl.getContext('2d');
+    if (bctx) {
+      bctx.clearRect(0, 0, W, H);
+      bctx.filter = 'blur(12px)';
+      bctx.drawImage(ctx.canvas, 0, 0, W, H);
+      bctx.filter = 'none';
+      // Paint a solid base over the ruler area first so the partial-alpha
+      // edges of the blurred copy don't reveal the sharp original below.
+      ctx.fillStyle = tc.rulerBase;
+      ctx.fillRect(0, 0, W, RULER_SIZE);
+      ctx.fillRect(0, RULER_SIZE, RULER_SIZE, H - RULER_SIZE);
+      // Top strip
+      ctx.drawImage(blurEl, 0, 0, W, RULER_SIZE, 0, 0, W, RULER_SIZE);
+      // Left strip (skip the corner — it's already covered by the top strip)
+      ctx.drawImage(
+        blurEl,
+        0, RULER_SIZE, RULER_SIZE, H - RULER_SIZE,
+        0, RULER_SIZE, RULER_SIZE, H - RULER_SIZE,
+      );
+    }
+
+    // Ruler backgrounds — 20% tint over the blurred strips above
     ctx.fillStyle = tc.rulerBg;
     ctx.fillRect(0, 0, W, RULER_SIZE); // top
     ctx.fillRect(0, RULER_SIZE, RULER_SIZE, H - RULER_SIZE); // left
 
-    // Corner square
+    // Corner square — slightly stronger tint so the intersection reads
     ctx.fillStyle = tc.rulerBgCorner;
     ctx.fillRect(0, 0, RULER_SIZE, RULER_SIZE);
 

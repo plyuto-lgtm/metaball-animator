@@ -1,0 +1,335 @@
+/* Onboarding tour ─────────────────────────────────────────────────
+ * Single-pass first-run walkthrough. SVG mask backdrop punches a hole
+ * around the highlighted region; a tooltip card floats next to it.
+ * Motion follows the project's "drawer curve" easing for the spotlight
+ * (calm, guided) and a snappier ease-out for the card. */
+
+.onb-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+/* Full-screen SVG backdrop. The <rect> mask cuts a hole around the
+ * highlighted target. Animating the rect attributes via CSS gives us
+ * a smooth spotlight glide between steps. */
+.onb-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+.onb-backdrop[data-visible="true"] { opacity: 1; }
+
+.onb-backdrop-fill { fill: rgba(0, 0, 0, 0.85); }
+:root[data-theme="light"] .onb-backdrop-fill { fill: rgba(0, 0, 0, 0.1); }
+
+/* Static SVG-turbulence noise tiled over the muted areas. The mask
+ * (set inline on the element) clips it to outside the spotlight, the
+ * 10% alpha is baked into the colorMatrix so we don't need a separate
+ * opacity layer. */
+.onb-backdrop-blur {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='matrix' values='1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 0.2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  background-size: 200px 200px;
+  background-repeat: repeat;
+}
+
+/* Spotlight position/size snaps between steps — animating x/y/width/
+ * height on an SVG mask rect forces a full backdrop repaint each frame,
+ * which is heavy on weaker GPUs. Keep it instant. */
+
+/* Highlight ring — sibling div, transitions the same way as the hole. */
+.onb-ring {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1.5px var(--accent, #ff7a3d),
+    0 0 0 6px rgba(255, 122, 61, 0.18),
+    0 8px 32px -4px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  /* Position/size snap — only opacity animates so the ring still fades
+   * in/out cleanly when the tour starts or ends. */
+  transition: opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+.onb-ring[data-visible="true"] { opacity: 1; }
+.onb-ring::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid var(--accent, #ff7a3d);
+  opacity: 0;
+  pointer-events: none;
+}
+.onb-ring[data-small="true"]::before {
+  animation: onb-ring-pulse 2400ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes onb-ring-pulse {
+  0%   { transform: scale(1);    opacity: 0.55; }
+  60%  { transform: scale(1.04); opacity: 0; }
+  100% { transform: scale(1.04); opacity: 0; }
+}
+
+/* Secondary ping — tiny pulsing dot anchored to a specific button via
+ * data-tour-item. Lets a step say "and this one in particular" without
+ * splitting the main spotlight. */
+.onb-ping {
+  position: absolute;
+  pointer-events: none;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  margin-top: -7px;
+  z-index: 1001;
+}
+.onb-ping::before,
+.onb-ping::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: var(--accent, #ff7a3d);
+}
+.onb-ping::before {
+  inset: 4px;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+}
+.onb-ping::after {
+  inset: 0;
+  animation: onb-ping-wave 1800ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes onb-ping-wave {
+  0%   { transform: scale(0.6); opacity: 0.6; }
+  80%  { transform: scale(2.2); opacity: 0; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.onb-ping[data-i="1"]::after { animation-delay: 220ms; }
+.onb-ping[data-i="2"]::after { animation-delay: 440ms; }
+.onb-ping[data-i="3"]::after { animation-delay: 660ms; }
+
+/* Tooltip card. Positioned absolutely; transform-origin nudges toward
+ * the spotlight so the entry scale feels anchored rather than detached. */
+.onb-card {
+  position: absolute;
+  pointer-events: auto;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 18px 20px 16px;
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  box-shadow: var(--shadow-popover);
+  /* Fixed height — keeps the action row anchored at the same screen
+   * position regardless of step content. Flex column so the actions row
+   * pushes to the bottom (`margin-top: auto`), with shorter steps just
+   * leaving whitespace between body and actions. */
+  height: 390px;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transform: scale(0.96) translateY(4px);
+  transition:
+    opacity 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+:root[data-theme="light"] .onb-card {
+  border-color: rgba(0, 0, 0, 0.15);
+}
+.onb-card[data-visible="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+.onb-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.onb-card-step {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.onb-card-title {
+  font-family: 'Instrument Serif', serif;
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text-bright);
+  margin: 0 0 10px;
+}
+
+.onb-demo {
+  margin: 4px 0 14px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--fg-a-02);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.onb-demo svg { display: block; max-width: 100%; height: auto; }
+
+.onb-card-body {
+  font-family: Arial, system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  margin: 0 0 16px;
+}
+.onb-card-body strong {
+  color: var(--text-bright);
+  font-weight: 600;
+}
+.onb-card-body em {
+  font-family: Arial, system-ui, sans-serif;
+  font-style: italic;
+  color: var(--text-bright);
+}
+
+/* Inline keycap — matches the Shortcuts modal: solid neutral pill,
+ * uppercase weight, tight metrics so it sits cleanly inside prose. */
+.onb-kbd-combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+  margin: 0 2px;
+  /* Counter the extra height the pill adds to the line so multi-line
+   * paragraphs with kbds keep even leading. */
+  margin-top: -3px;
+}
+.onb-kbd-plus {
+  color: var(--text-dim, #888);
+  font-size: 11px;
+  line-height: 1;
+}
+.onb-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  /* Dark-mode default: darker gray pill so it sits on the panel without
+   * over-brightening. Light mode below keeps the existing mid-gray. */
+  background: #222224;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  line-height: 1;
+  border-radius: 4px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.onb-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  /* Pin to the bottom of the fixed-height card. The body above it grows
+   * to fill leftover space; shorter steps leave a clean gap. */
+  margin-top: auto;
+}
+
+.onb-skip {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 2px;
+  transition: color 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .onb-skip:hover { color: var(--text-bright); }
+}
+.onb-skip:active { transform: scale(0.97); }
+
+.onb-card-nav {
+  display: flex;
+  gap: 6px;
+}
+
+.onb-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-bright);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    transform 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .onb-btn:not(.onb-btn--primary):hover {
+    background: var(--fg-a-04);
+    border-color: var(--border-strong);
+  }
+  .onb-btn--primary:hover { filter: brightness(1.08); }
+}
+.onb-btn { transition: transform 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 140ms ease, border-color 140ms ease, filter 140ms ease; }
+.onb-btn:active { transform: scale(0.97); }
+.onb-btn:disabled { opacity: 0.4; cursor: default; }
+
+.onb-btn--primary {
+  background: var(--accent, #ff6b35);
+  border-color: var(--accent, #ff6b35);
+  color: #fff;
+}
+
+/* Progress dots */
+.onb-dots {
+  display: flex;
+  gap: 4px;
+}
+.onb-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--border, rgba(0, 0, 0, 0.15));
+  transition: background-color 200ms ease, transform 200ms var(--ease-out-strong);
+}
+.onb-dot[data-active="true"] {
+  background: var(--accent, #ff7a3d);
+  transform: scale(1.2);
+}
+
+/* Light-mode override — mid-gray pill so the symbol stays white but the
+ * pill reads against a brighter panel background. */
+[data-theme="light"] .onb-kbd {
+  background: #8a8a8a;
+}
+
+/* Reduced motion: kill movement, keep opacity */
+@media (prefers-reduced-motion: reduce) {
+  .onb-backdrop rect.onb-hole,
+  .onb-ring,
+  .onb-card {
+    transition-property: opacity;
+    transition-duration: 160ms;
+  }
+  .onb-card { transform: none !important; }
+}

@@ -4,6 +4,7 @@ import { Viewport } from './components/Viewport';
 import { Timeline } from './components/Timeline';
 import { RightSidebar } from './components/RightSidebar';
 import { ExportModal } from './components/ExportModal';
+import { Onboarding } from './components/Onboarding';
 import { useEffect } from 'preact/hooks';
 import { togglePlayback, stepForward, stepBackward, goToStart, goToEnd, scrubTo } from './model/playback';
 import { undo, redo } from './model/history';
@@ -92,6 +93,7 @@ export function App() {
       </div>
       <Timeline />
       {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+      <Onboarding />
     </>
   );
 }

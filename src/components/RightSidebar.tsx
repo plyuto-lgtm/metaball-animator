@@ -121,6 +121,7 @@ export function RightSidebar() {
     <div
       ref={panelRef}
       class="floating-panel-stack"
+      data-tour="right-sidebar"
       style={style}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
