@@ -143,10 +143,9 @@
 
 .layer-sidebar {
   width: var(--layer-sidebar-width);
-  /* Inset divider on the right edge. Dark theme uses a faint white line
-     (black is invisible on a near-black panel); light theme uses faint
-     black. */
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06);
+  /* Inset divider on the right edge. --border flips polarity per theme so
+     the same rule reads correctly on both. */
+  box-shadow: inset -1px 0 0 var(--border);
   /* Header stays pinned; only the inner `.layer-sidebar-scroll` moves,
      which is what the timeline canvas's `scrollY` mirrors. Hiding overflow
      here prevents a second scrollbar showing on the outer column. */
@@ -174,10 +173,6 @@
   display: none;         /* Chromium / WebKit */
 }
 
-[data-theme="light"] .layer-sidebar {
-  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.06);
-}
-
 .layer-sidebar-ruler-spacer {
   height: 32px; /* must match RULER_HEIGHT in timeline-canvas.ts */
   background: var(--fg-a-02);
@@ -185,8 +180,8 @@
 }
 
 .layer-sidebar-header {
-  /* Empty spacer that pins the first layer row to the bottom of the
-     timeline canvas ruler. Height MUST match RULER_HEIGHT in
+  /* Spacer + control bar that pins the first layer row to the bottom of
+     the timeline canvas ruler. Height MUST match RULER_HEIGHT in
      timeline-canvas.ts (32px) — the renderer offsets every track row by
      RULER_HEIGHT, so any mismatch shows up as a vertical drift between
      the sidebar labels and their tracks. The 1px inset shadow lines up
@@ -196,6 +191,11 @@
   padding: 1px;
   box-sizing: border-box;
   box-shadow: inset 0 -1px 0 var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-right: 6px;
   /* Diagonal 1px stripes — marks the header as a non-track spacer so
      the eye doesn't try to read content there. The pattern is clipped
      to the content-box so the 1px padding stays bare on every edge. */
@@ -220,25 +220,80 @@
 }
 
 .layer-group {
+  position: relative;
+}
+
+/* During drag the row keeps its full opacity and color — only the drop
+   indicator communicates target position. No styling on the dragging row
+   itself, so the list layout stays visually stable. */
+
+/* Drop indicator — instant on/off so the eye locks onto the target without
+   a transition softening the read. ::before holds the bar so the row
+   itself stays 0-height (no surrounding-row jitter during a drag). */
+.layer-group-drop-indicator {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
+.layer-group-drop-indicator::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -1px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 25%, transparent);
 }
 
 .layer-group-header {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 0 10px 0 5px;
   height: 30px;
-  background: var(--fg-a-02);
-  cursor: pointer;
+  background: transparent;
+  cursor: default;
   transition: background var(--dur-press) var(--ease-out);
+  user-select: none;
+}
+.layer-group-header:active {
+  cursor: grabbing;
 }
 
 .layer-group-header:hover {
-  background: var(--fg-a-04);
+  background: var(--fg-a-02);
+}
+
+/* Keyboard focus ring — only renders for keyboard users, no visual cost
+   for mouse interaction. Inset so it tracks the row's selection stripe. */
+.layer-group-header:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px var(--accent);
 }
 
 .layer-group-header.selected {
   background: var(--accent-dim);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.layer-group-header.selected .layer-group-chevron {
+  opacity: 0.45;
+}
+
+.layer-group-header.selected .layer-group-name,
+.layer-group-header.selected .layer-group-folder,
+.layer-group-header.selected .layer-group-count {
+  color: var(--accent);
+}
+
+/* Light theme keeps icon+name dark instead of accent — orange-on-white
+   over the soft accent-dim fill loses too much contrast. */
+[data-theme="light"] .layer-group-header.selected .layer-group-name,
+[data-theme="light"] .layer-group-header.selected .layer-group-folder,
+[data-theme="light"] .layer-group-header.selected .layer-group-count {
+  color: var(--text-bright);
 }
 
 .layer-group-dot {
@@ -251,14 +306,85 @@
   box-shadow: 0 0 0 0.5px #fff;
 }
 
+.layer-group-folder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text);
+}
+
 .layer-group-name {
-  flex: 1;
+  flex: 0 1 auto;
   font-size: var(--fs-md);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Item-count chip — sits to the right of the group name. Tabular numerals
+   so the chip width is stable as the count changes. */
+.layer-group-count {
+  flex-shrink: 0;
+  /* Pushes the count + add-button cluster to the row's right end while
+     the chevron stays glued right after the group title. */
+  margin-left: auto;
+  margin-right: 8px;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  user-select: none;
+}
+
+
+.layer-group-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--chevron-fg);
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.3;
+  transition:
+    opacity var(--dur-press) var(--ease-out),
+    background var(--dur-press) var(--ease-out);
+}
+
+/* Hovering anywhere on the row lifts the chevron — same affordance as
+   showing the delete button on item hover. Direct chevron hover lifts
+   it further. */
+.layer-group-header:hover .layer-group-chevron {
+  opacity: 0.5;
+}
+
+.layer-group-chevron:hover {
+  opacity: 0.65;
+  background: var(--fg-a-06);
+}
+
+.layer-group-chevron:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+  opacity: 0.65;
+}
+
+/* Single icon rotates between expanded (0deg) and collapsed (-90deg).
+   Custom cubic for a tactile feel — slight overshoot avoided since this
+   is functional UI, not playful. */
+.layer-group-chevron svg {
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.layer-group-header.collapsed .layer-group-chevron svg {
+  transform: rotate(-90deg);
+}
+
 
 .layer-item {
   position: relative;
@@ -279,44 +405,105 @@
     color var(--dur-press) var(--ease-out);
 }
 
-/* Selection glow — a 32px-wide left-edge gradient that fades from a
-   lightly-tinted accent to transparent. Pairs with the orange stripe
-   below: stripe = exact marker, gradient = soft halo. */
-.layer-item.selected::before,
-.layer-item.multi-selected::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 32px;
-  background: linear-gradient(
-    to right,
-    rgba(255, 107, 53, 0.10) 0%,
-    rgba(255, 107, 53, 0) 100%
-  );
-  pointer-events: none;
+/* Per-row chevron used by items that have connections — sits in the
+   gutter where the trunk used to live, claims the same space, and acts
+   as the toggle for the bridges sub-list. Same muted register as the
+   group chevron so the two read as a family. */
+.layer-item-chevron,
+.layer-item-chevron-spacer {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
+.layer-item-chevron {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--chevron-fg);
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.3;
+  transition:
+    opacity var(--dur-press) var(--ease-out),
+    transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    background var(--dur-press) var(--ease-out);
+}
+/* Mirror the group-header pattern: row hover lifts the chevron, direct
+   chevron hover lifts it further still. */
+.layer-item:hover .layer-item-chevron {
+  opacity: 0.5;
+}
+.layer-item-chevron:hover {
+  opacity: 0.65;
+  background: var(--fg-a-04);
+}
+.layer-item-chevron:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+  opacity: 0.65;
+}
+/* Rotate the icon, not the button — keeps the click target stable. */
+.layer-item-chevron svg {
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transform: rotate(-90deg);
+}
+.layer-item-chevron.open svg {
+  transform: rotate(0deg);
+}
+
 
 .easing-expanded .layer-item {
   height: 56px;
 }
 
-.layer-item:hover {
-  color: var(--text);
-  background: var(--fg-a-02);
+.layer-item:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px var(--accent);
 }
 
-.layer-item.selected {
-  color: var(--accent);
-  /* Orange left-edge stripe — no background tint, just an accent bar that
-     reads as a selection marker without adding weight to the row.
-     Inset box-shadow avoids the layout shift a real border would cause. */
+/* Shared title cell — flexes to fill row, truncates with an ellipsis if
+   the name overflows. Used by group rows, layer rows and bridge rows so
+   the truncation behaviour stays consistent. */
+.layer-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-item:hover {
+  color: var(--text);
+  background-color: var(--fg-a-02);
+}
+
+/* Sibling rows of the primary selection — tinted just enough to register
+   as part of the active group/multi-set, but no accent stripe so the
+   primary row stays the dominant read. */
+.layer-item.selected:not(.primary) {
+  background-color: var(--accent-faint);
+  color: var(--text);
+}
+
+/* Primary selection — the row the inspector is attached to. Full
+   accent-dim fill + inset stripe match the group-header treatment so
+   parent + primary read as a unified card. */
+.layer-item.selected.primary {
   box-shadow: inset 2px 0 0 var(--accent);
+  background-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+/* Both selection variants brighten the chevron together. */
+.layer-item.selected .layer-item-chevron {
+  opacity: 0.5;
 }
 
 .layer-item.selected:hover {
-  background: var(--fg-a-02);
+  background-color: var(--accent-dim);
 }
 
 /* Multi-select marker (shift-clicked layers). Same orange stripe as the
@@ -328,7 +515,7 @@
 }
 
 .layer-item.multi-selected:not(.selected) {
-  color: var(--text);
+  color: var(--accent);
 }
 
 .layer-delete-btn {
@@ -358,8 +545,48 @@
   background: rgba(239, 68, 68, 0.18);
 }
 
+
 .layer-item:hover .layer-delete-btn {
   display: flex;
+}
+
+/* Bridge sub-row — slightly deeper indent, smaller type, a subtle "→" so
+   the eye reads it as a child of its parent layer. Reuses .layer-item
+   chrome (hover, selection, accent stripe) so selection feedback is
+   consistent with the rest of the list. */
+.layer-bridge-item {
+  padding-left: 46px;
+  height: 28px;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.layer-bridge-item.primary {
+  color: var(--accent);
+}
+
+/* Sidebar header action buttons — same muted register as the per-layer
+   delete/branch buttons so the bar reads as a single quiet control row. */
+.layer-header-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: background var(--dur-press) var(--ease-out), opacity var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out);
+  position: relative;
+  z-index: 1;
+}
+.layer-header-btn:hover {
+  background: var(--fg-a-06);
+  opacity: 1;
+  color: var(--text);
 }
 
 .layer-add-circle {

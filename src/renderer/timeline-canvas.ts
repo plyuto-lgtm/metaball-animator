@@ -1,8 +1,20 @@
 import {
   project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx,
   showEasingCurves,
-  selectedMultiKeyframes, selectedMultiSegments, effectiveMultiKeyframes, kfKey, segKey, clearMultiSelection,
+  selectedMultiKeyframes, selectedMultiSegments, effectiveMultiKeyframes, effectiveMultiLayers, kfKey, segKey, clearMultiSelection,
+  isGroupCollapsedDisplay,
+  isLayerBridgesExpanded, selectedBridge, selectBridge, hoveredBridge,
 } from '../model/store';
+import { bridgePairKey } from '../model/types';
+
+/** Empty list when a group is collapsed in the UI — keeps the timeline's
+ *  track layout in sync with the sidebar so rows stay aligned. The
+ *  selected group is always treated as expanded (see store), so a layer
+ *  in a "collapsed-by-intent" group still gets a track when the group
+ *  is selected. */
+function visibleCircles<T extends { id: string; circles: any[] }>(group: T): T['circles'] {
+  return isGroupCollapsedDisplay(group.id) ? [] : group.circles;
+}
 import { scrubTo } from '../model/playback';
 import { evaluateEasing } from '../engine/easing';
 import { pushSnapshot } from '../model/history';
@@ -171,7 +183,15 @@ export class TimelineCanvasRenderer {
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let h = 0;
     for (const group of project.value.groups) {
-      h += GROUP_HEADER_HEIGHT + group.circles.length * trackH;
+      let layerRows = 0;
+      for (const layer of visibleCircles(group)) {
+        layerRows += 1;
+        if (isLayerBridgesExpanded(group.id, layer.id)) {
+          const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+          layerRows += targets.length;
+        }
+      }
+      h += GROUP_HEADER_HEIGHT + layerRows * trackH;
     }
     return h;
   }
@@ -220,6 +240,18 @@ export class TimelineCanvasRenderer {
       return;
     }
 
+    // ── Bridge keyframe hit (visualisation-only marquee/multi-drag for
+    // bridges is deferred — single-click selects the bridge and jumps the
+    // playhead to the kf so the inspector shows that frame's value). ──
+    if (!e.shiftKey) {
+      const bHit = this.hitTestBridgeKeyframe(x, y);
+      if (bHit) {
+        selectBridge(bHit.groupId, bHit.pairKey);
+        scrubTo(bHit.frame);
+        return;
+      }
+    }
+
     // ── Shift-modified clicks handle multi-selection separately ──
     // Shift+click on a keyframe/segment toggles it in the multi-select set;
     // shift+click on empty area starts an additive rubber-band box-select.
@@ -234,8 +266,24 @@ export class TimelineCanvasRenderer {
       if (segHit) {
         const key = segKey(segHit.layerId, segHit.segmentIdx);
         const s = new Set(selectedMultiSegments.value);
-        if (s.has(key)) s.delete(key); else s.add(key);
+        const k = new Set(selectedMultiKeyframes.value);
+        const kA = kfKey(segHit.layerId, segHit.segmentIdx);
+        const kB = kfKey(segHit.layerId, segHit.segmentIdx + 1);
+        if (s.has(key)) {
+          s.delete(key);
+          // Drop boundary kfs only if no other selected segment on this layer
+          // shares them — keeps layer promotion in effectiveMultiLayers consistent.
+          const stillNeedsA = s.has(segKey(segHit.layerId, segHit.segmentIdx - 1));
+          const stillNeedsB = s.has(segKey(segHit.layerId, segHit.segmentIdx + 1));
+          if (!stillNeedsA) k.delete(kA);
+          if (!stillNeedsB) k.delete(kB);
+        } else {
+          s.add(key);
+          k.add(kA);
+          k.add(kB);
+        }
         selectedMultiSegments.value = s;
+        selectedMultiKeyframes.value = k;
         return;
       }
       const kfHit = this.hitTestKeyframe(x, y);
@@ -419,6 +467,13 @@ export class TimelineCanvasRenderer {
       const s = new Set<string>();
       s.add(segKey(lid, segIdx));
       selectedMultiSegments.value = s;
+      // Seed boundary keyframes too — effectiveMultiLayers promotes layers
+      // whose keyframes are selected, so shift+click on segments across items
+      // matches marquee behavior (items light up in the sidebar).
+      const k = new Set<string>();
+      k.add(kfKey(lid, segIdx));
+      k.add(kfKey(lid, segIdx + 1));
+      selectedMultiKeyframes.value = k;
       return;
     }
     // No segment selected — see if there's a kf at the current frame on
@@ -886,7 +941,7 @@ export class TimelineCanvasRenderer {
 
     for (const group of project.value.groups) {
       trackY += GROUP_HEADER_HEIGHT;
-      for (const layer of group.circles) {
+      for (const layer of visibleCircles(group)) {
         const rowTop = trackY;
         const rowBottom = trackY + trackH;
         const vOverlap = !(bottom < rowTop || top > rowBottom);
@@ -912,6 +967,12 @@ export class TimelineCanvasRenderer {
           }
         }
         trackY += trackH;
+        // Skip past expanded bridge sub-rows so the next layer's track Y
+        // stays aligned with the rendered rows.
+        if (isLayerBridgesExpanded(group.id, layer.id)) {
+          const tCount = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid)).length;
+          trackY += tCount * trackH;
+        }
       }
     }
 
@@ -928,7 +989,7 @@ export class TimelineCanvasRenderer {
 
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
-      for (const layer of group.circles) {
+      for (const layer of visibleCircles(group)) {
         const cy = trackY + trackH / 2;
         for (let ki = 0; ki < layer.keyframes.length; ki++) {
           const kf = layer.keyframes[ki];
@@ -938,6 +999,42 @@ export class TimelineCanvasRenderer {
           }
         }
         trackY += trackH;
+        if (isLayerBridgesExpanded(group.id, layer.id)) {
+          const tCount = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid)).length;
+          trackY += tCount * trackH;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Hit-test the diamonds on expanded bridge sub-rows. Walks tracks the
+   *  same way `hitTestKeyframe` does, but skips layer keyframes and only
+   *  checks `group.bridges[pairKey]` on each open bridge row. */
+  private hitTestBridgeKeyframe(x: number, y: number): { groupId: string; pairKey: string; frame: number; kfIdx: number } | null {
+    const groups = project.value.groups;
+    const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
+    let trackY = RULER_HEIGHT - this.scrollY;
+
+    for (const group of groups) {
+      trackY += GROUP_HEADER_HEIGHT;
+      for (const layer of visibleCircles(group)) {
+        trackY += trackH;
+        if (!isLayerBridgesExpanded(group.id, layer.id)) continue;
+        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        for (const tid of targets) {
+          const pairKey = bridgePairKey(layer.id, tid);
+          const cy = trackY + trackH / 2;
+          const kfs = group.bridges?.[pairKey] ?? [];
+          for (let ki = 0; ki < kfs.length; ki++) {
+            const kf = kfs[ki];
+            const kx = this.frameToX(kf.frame);
+            if (Math.abs(x - kx) < DIAMOND_SIZE + 3 && Math.abs(y - cy) < DIAMOND_SIZE + 3) {
+              return { groupId: group.id, pairKey, frame: kf.frame, kfIdx: ki };
+            }
+          }
+          trackY += trackH;
+        }
       }
     }
     return null;
@@ -953,7 +1050,7 @@ export class TimelineCanvasRenderer {
 
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
-      for (const layer of group.circles) {
+      for (const layer of visibleCircles(group)) {
         const cy = trackY + trackH / 2;
         if (Math.abs(y - cy) < trackH / 2) {
           for (let i = 0; i < layer.keyframes.length - 1; i++) {
@@ -969,6 +1066,10 @@ export class TimelineCanvasRenderer {
           }
         }
         trackY += trackH;
+        if (isLayerBridgesExpanded(group.id, layer.id)) {
+          const tCount = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid)).length;
+          trackY += tCount * trackH;
+        }
       }
     }
     return null;
@@ -1164,23 +1265,65 @@ export class TimelineCanvasRenderer {
       ctx.lineTo(W, trackY + GROUP_HEADER_HEIGHT);
       ctx.strokeStyle = fg(0.06); ctx.lineWidth = 1; ctx.stroke();
 
+      // Collapsed group: project the union of all child keyframes onto the
+      // group header row as muted ghost diamonds. Frames shared across
+      // layers collapse to a single mark so the row stays readable.
+      if (isGroupCollapsedDisplay(group.id) && group.circles.length > 0) {
+        const ghostFrames = new Set<number>();
+        for (const layer of group.circles) {
+          for (const kf of layer.keyframes) ghostFrames.add(kf.frame);
+        }
+        const ghostCy = trackY + GROUP_HEADER_HEIGHT / 2;
+        const ghostSize = DIAMOND_SIZE - 2;
+        ctx.fillStyle = fg(0.2);
+        for (const f of ghostFrames) {
+          const gx = this.frameToX(f);
+          if (gx < -DIAMOND_SIZE || gx > W + DIAMOND_SIZE) continue;
+          ctx.save();
+          ctx.translate(gx, ghostCy);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillRect(-ghostSize / 2, -ghostSize / 2, ghostSize, ghostSize);
+          ctx.restore();
+        }
+
+        // "Bridges animated" indicator — small accent dot near the right
+        // edge of the header row when any bridge in this group has at
+        // least one keyframe. Lets the user see at a glance that there's
+        // animation living inside a collapsed group beyond the per-layer
+        // ghost diamonds.
+        const hasAnimatedBridge = !!group.bridges && Object.values(group.bridges).some(arr => arr && arr.length > 0);
+        if (hasAnimatedBridge) {
+          const dotSize = 4;
+          const dotX = 8 + dotSize / 2;
+          ctx.fillStyle = '#ff6b35';
+          ctx.fillRect(dotX - dotSize / 2, ghostCy - dotSize / 2, dotSize, dotSize);
+        }
+      }
+
       trackY += GROUP_HEADER_HEIGHT;
 
       // Layer tracks
-      for (const layer of group.circles) {
+      for (const layer of visibleCircles(group)) {
         const isLayerSel = selLayer === layer.id;
+        const isLayerMulti = effectiveMultiLayers.value.has(layer.id);
         const cy = trackY + trackH / 2;
 
-        // Track bg
-        if (isLayerSel) {
+        // Track bg — same muted accent tint for the primary layer and any
+        // layer promoted into the multi-selection, so the timeline rows stay
+        // in lockstep with the sidebar's active state.
+        if (isLayerSel || isLayerMulti) {
           ctx.fillStyle = accent(0.04);
           ctx.fillRect(0, trackY, W, trackH);
         }
 
-        // Track bottom divider
-        ctx.beginPath(); ctx.moveTo(0, trackY + trackH);
-        ctx.lineTo(W, trackY + trackH);
-        ctx.strokeStyle = fg(0.04); ctx.lineWidth = 1; ctx.stroke();
+        // Track bottom divider — fillRect at the row's last pixel (not a
+         // stroke straddling integer Y) so the 1px line lands crisp on a
+         // single physical row. Mirrors the sidebar's `.layer-group`
+         // bottom-border (`box-shadow: inset 0 -1px 0`) so the line at the
+         // end of each group aligns pixel-perfectly between sidebar and
+         // canvas.
+        ctx.fillStyle = fg(0.04);
+        ctx.fillRect(0, trackY + trackH - 1, W, 1);
 
         // ── Segments ──
         for (let i = 0; i < layer.keyframes.length - 1; i++) {
@@ -1329,8 +1472,12 @@ export class TimelineCanvasRenderer {
           const isKfHighlighted = multiActive ? isKfMultiSel : (isLayerSel || isKfMultiSel);
           const size = (isKfHighlighted ? DIAMOND_SIZE + 1 : DIAMOND_SIZE) + (isDraggingThis ? 2 : 0);
 
-          // Glow
-          if (isLayerSel && isOnPlayhead) {
+          // Glow — when a multi-selection is active, only kfs in the set
+          // get the playhead halo; the primary-layer fallback is suppressed
+          // so out-of-selection kfs don't read as active. Otherwise the
+          // selected layer's playhead kf glows as before.
+          const isActiveOnPlayhead = isOnPlayhead && (multiActive ? isKfMultiSel : isLayerSel);
+          if (isActiveOnPlayhead) {
             ctx.save();
             ctx.translate(x, cy); ctx.rotate(Math.PI / 4);
             ctx.fillStyle = '#ff6b35'; ctx.globalAlpha = 0.12;
@@ -1359,7 +1506,7 @@ export class TimelineCanvasRenderer {
           const light = resolvedTheme.value === 'light';
           if (!(isKfHighlighted && light)) {
             ctx.strokeStyle = isKfHighlighted ? fg(0.5) : fg(0.15);
-            ctx.lineWidth = (isOnPlayhead && isLayerSel) ? 1.5 : 0.5;
+            ctx.lineWidth = isActiveOnPlayhead ? 1.5 : 0.5;
             ctx.globalAlpha = 1;
             ctx.strokeRect(-size / 2, -size / 2, size, size);
           }
@@ -1367,6 +1514,64 @@ export class TimelineCanvasRenderer {
         }
 
         trackY += trackH;
+
+        // ── Bridge tracks (when this layer's bridges sub-list is open) ──
+        // Each connection from this layer gets its own track row, drawn
+        // immediately under the parent layer. Visualisation-only for now —
+        // hit-testing/drag for bridge keyframes lives in a follow-up.
+        if (isLayerBridgesExpanded(group.id, layer.id)) {
+          const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+          for (const tid of targets) {
+            const pairKey = bridgePairKey(layer.id, tid);
+            const sel = selectedBridge.value;
+            const isBridgeSel = sel?.groupId === group.id && sel?.pairKey === pairKey;
+            const hov = hoveredBridge.value;
+            const isBridgeHov = hov?.groupId === group.id && hov?.pairKey === pairKey;
+            const bcy = trackY + trackH / 2;
+
+            if (isBridgeSel || isBridgeHov) {
+              ctx.fillStyle = accent(isBridgeSel ? 0.05 : 0.03);
+              ctx.fillRect(0, trackY, W, trackH);
+            }
+            // Crisp 1px bottom divider
+            ctx.fillStyle = fg(0.03);
+            ctx.fillRect(0, trackY + trackH - 1, W, 1);
+
+            const kfs = group.bridges?.[pairKey] ?? [];
+            // Segment lines between adjacent keyframes (skip identical-value
+            // hold spans — same convention as layer tracks).
+            for (let i = 0; i < kfs.length - 1; i++) {
+              const kf = kfs[i];
+              const next = kfs[i + 1];
+              if (kf.value === next.value) continue;
+              const x1 = this.frameToX(kf.frame);
+              const x2 = this.frameToX(next.frame);
+              if (x2 < 0 || x1 > W) continue;
+              ctx.beginPath();
+              ctx.moveTo(x1, bcy);
+              ctx.lineTo(x2, bcy);
+              ctx.strokeStyle = isBridgeSel ? '#ff6b35' : fg(0.25);
+              ctx.lineWidth = 1.25;
+              ctx.stroke();
+            }
+
+            // Keyframe diamonds
+            for (const kf of kfs) {
+              const x = this.frameToX(kf.frame);
+              if (x < -DIAMOND_SIZE * 2 || x > W + DIAMOND_SIZE * 2) continue;
+              const dimDiamond = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
+              const size = isBridgeSel ? DIAMOND_SIZE + 1 : DIAMOND_SIZE - 1;
+              ctx.save();
+              ctx.translate(x, bcy);
+              ctx.rotate(Math.PI / 4);
+              ctx.fillStyle = isBridgeSel ? '#ff6b35' : dimDiamond;
+              ctx.fillRect(-size / 2, -size / 2, size, size);
+              ctx.restore();
+            }
+
+            trackY += trackH;
+          }
+        }
       }
     }
 

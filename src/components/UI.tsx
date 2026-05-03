@@ -356,8 +356,7 @@ export function UISlider({ label, value, min, max, step, onChange, fmt, hint }: 
         onInput={(e) => onChange(parseFloat((e.target as HTMLInputElement).value))}
       />
       <input
-        type="number"
-        min={min} max={max} step={step}
+        type="text"
         value={fmt(value)}
         style={{
           width: '38px', height: '20px', fontSize: 'var(--fs-sm)',

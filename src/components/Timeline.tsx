@@ -8,7 +8,7 @@ export function Timeline() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<TimelineCanvasRenderer | null>(null);
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(280);
+  const [height, setHeight] = useState(320);
 
   useEffect(() => {
     if (!canvasRef.current) return;

@@ -15,7 +15,6 @@ export function Viewport() {
     const onResize = () => renderer.resize();
     window.addEventListener('resize', onResize);
 
-    // Also observe the container for size changes
     const ro = new ResizeObserver(() => renderer.resize());
     ro.observe(canvasRef.current.parentElement!);
 

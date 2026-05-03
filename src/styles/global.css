@@ -18,6 +18,10 @@
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.15);
   --accent-hover: rgba(255,107,53,0.25);
+  /* Faint accent fill for sibling rows of a selected primary — softer than
+     --accent-dim so the primary row stays the dominant read while siblings
+     are tinted just enough to register as "in the same selection set". */
+  --accent-faint: rgba(255,107,53,0.06);
   --handle: #4ecdc4;
   --point: #ffe66d;
   --text: #a09a90;
@@ -32,6 +36,11 @@
   --fg-a-08: rgba(255,255,255,0.08);
   --fg-a-15: rgba(255,255,255,0.15);
   --fg-a-25: rgba(255,255,255,0.25);
+
+  /* Chevron ink — pure white in dark, pure black in light. Opacity-only
+     control on top of this lets chevrons read crisply on any row bg
+     without color-mixing artifacts. */
+  --chevron-fg: rgba(255,255,255,0.9);
 
   /* Shadows */
   --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.4);
@@ -102,6 +111,7 @@
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.16);
   --accent-hover: rgba(255,107,53,0.28);
+  --accent-faint: rgba(255,107,53,0.08);
   --handle: #139f97;
   --point: #c9951a;
   --text: #4a4640;
@@ -114,6 +124,8 @@
   --fg-a-08: rgba(0,0,0,0.10);
   --fg-a-15: rgba(0,0,0,0.18);
   --fg-a-25: rgba(0,0,0,0.30);
+
+  --chevron-fg: rgba(0,0,0,0.9);
 
   /* Lighter-weight shadows in light mode — the dark-theme values
      reproduced 1:1 looked overly heavy against white panels. Shorter

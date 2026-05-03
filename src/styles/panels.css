@@ -180,7 +180,7 @@
   z-index: 10;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   /* Corner-snap on drag-release. Ease-in-out because the move is
      bidirectional symmetric — the panel travels from one corner to
      another and both ends matter equally. */

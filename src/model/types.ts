@@ -18,6 +18,15 @@ export interface Keyframe {
   easing: EasingConfig; // easing OUT of this keyframe (toward next)
 }
 
+/** Per-bridge progress keyframe. Bridges connect a pair of circles inside
+ *  a group; their 0–1 progress is independently animatable so a connection
+ *  can fade in/out on its own timeline without affecting other bridges. */
+export interface BridgeKeyframe {
+  frame: number;
+  value: number; // 0 = no bridge, 1 = full
+  easing: EasingConfig;
+}
+
 // ─── Layers & Groups ───
 
 export interface CircleRelation {
@@ -82,6 +91,20 @@ export interface MetaballGroup {
   circles: CircleLayer[];
   connection: ConnectionParams;
   visible: boolean;
+  /** 0–1 scalar that fades the connection between circles. 0 = bare
+   *  circles, no bridges or stubs; 1 = full connection (current default).
+   *  Acts as the *default* — when a pair has its own `bridges[pair]`
+   *  keyframes, those override this value for that pair only. */
+  connectionProgress?: number;
+  /** Per-pair bridge timelines. Keyed by `bridgePairKey(idA, idB)` so the
+   *  pair (A,B) and (B,A) share a single timeline. Empty / missing entries
+   *  fall back to the group-level `connectionProgress`. */
+  bridges?: Record<string, BridgeKeyframe[]>;
+}
+
+/** Stable key for a circle pair regardless of order. */
+export function bridgePairKey(idA: string, idB: string): string {
+  return idA < idB ? `${idA}__${idB}` : `${idB}__${idA}`;
 }
 
 // ─── Project ───
