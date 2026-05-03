@@ -17,7 +17,7 @@
   --blob: #e8e4de;
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.15);
-  --accent-hover: rgba(255,107,53,0.25);
+  --accent-hover: rgba(255,107,53,0.14);
   /* Faint accent fill for sibling rows of a selected primary — softer than
      --accent-dim so the primary row stays the dominant read while siblings
      are tinted just enough to register as "in the same selection set". */
@@ -110,7 +110,7 @@
   --blob: #141416;
   --accent: #ff6b35;
   --accent-dim: rgba(255,107,53,0.16);
-  --accent-hover: rgba(255,107,53,0.28);
+  --accent-hover: rgba(255,107,53,0.2);
   --accent-faint: rgba(255,107,53,0.08);
   --handle: #139f97;
   --point: #c9951a;

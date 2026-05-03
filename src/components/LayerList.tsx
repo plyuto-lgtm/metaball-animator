@@ -113,7 +113,14 @@ function GroupItem({ group }: { group: MetaballGroup }) {
       >
         <button
           class="layer-group-chevron"
-          onClick={(e) => { e.stopPropagation(); toggleGroupCollapsed(group.id); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            const wasCollapsed = isGroupCollapsedDisplay(group.id);
+            toggleGroupCollapsed(group.id);
+            // Only claim focus when expanding — collapsing a selected group
+            // intentionally drops selection so the collapse takes visual effect.
+            if (wasCollapsed) focusRow(group.id, null);
+          }}
           aria-label={isCollapsed ? 'Expand group' : 'Collapse group'}
           aria-expanded={!isCollapsed}
           title={isCollapsed ? 'Expand' : 'Collapse'}

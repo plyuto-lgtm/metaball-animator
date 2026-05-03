@@ -1,9 +1,9 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
-import { Trash } from 'iconoir-react';
+import { Trash, ArrowRight } from 'iconoir-react';
 import { DEFAULT_EASING, type EasingConfig, type CircleLayer } from '../model/types';
 
 export function KeyframeEditor() {
@@ -809,6 +809,15 @@ export function BridgeEditor() {
   const value = getBridgeProgressAtCurrentFrame(group, sel.pairKey);
   const set = (v: number) => setBridgeProgressAtCurrentFrame(group.id, sel.pairKey, v);
 
+  // Bridge segment selection → expose its easing curve in the same picker
+  // used by layer segments. Easing lives on the segment's start keyframe
+  // (matches the layer convention).
+  const segIdx = selectedBridgeSegmentIdx.value;
+  const bridgeKfs = group.bridges?.[sel.pairKey] ?? [];
+  const segStartKf = segIdx !== null ? bridgeKfs[segIdx] : null;
+  const segEnding = segIdx !== null ? bridgeKfs[segIdx + 1] : null;
+  const segEasing: EasingConfig = segStartKf?.easing ?? DEFAULT_EASING;
+
   return (
     <div style={panelStyle}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -825,13 +834,8 @@ export function BridgeEditor() {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-md)', color: 'var(--text)' }}>
         <span>{a.name}</span>
-        <span style={{ opacity: 0.6 }}>↔</span>
+        <ArrowRight width={11} height={11} strokeWidth={2.5} style={{ opacity: 0.6 }} />
         <span>{b.name}</span>
-      </div>
-
-      <div style={{ display: 'flex', gap: 6 }}>
-        <UIButton size="sm" variant="ghost" onClick={() => set(0)} active={value <= 0.001}>None</UIButton>
-        <UIButton size="sm" variant="ghost" onClick={() => set(1)} active={value >= 0.999}>Full</UIButton>
       </div>
 
       <UISlider
@@ -842,6 +846,26 @@ export function BridgeEditor() {
         fmt={v => `${Math.round(v * 100)}%`}
         hint="0 = no bridge, 100% = full connection. Edits create/update a keyframe at the current frame."
       />
+
+      <div style={{ display: 'inline-flex', gap: 6, alignSelf: 'flex-start' }}>
+        <UIButton size="sm" variant="default" onClick={() => set(0)} active={value <= 0.001}>None</UIButton>
+        <UIButton size="sm" variant="default" onClick={() => set(1)} active={value >= 0.999}>Full</UIButton>
+      </div>
+
+      {segStartKf && segEnding && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{
+            fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
+            textTransform: 'uppercase', letterSpacing: '0.8px',
+          }}>
+            Transition · F{segStartKf.frame} → F{segEnding.frame}
+          </span>
+          <EasingPicker
+            value={segEasing}
+            onChange={(e) => setBridgeSegmentEasing(group.id, sel.pairKey, segIdx!, e)}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -75,6 +75,8 @@ export function clearMultiSelection(): void {
   if (selectedMultiKeyframes.value.size) selectedMultiKeyframes.value = new Set();
   if (selectedMultiSegments.value.size) selectedMultiSegments.value = new Set();
   if (selectedMultiLayers.value.size) selectedMultiLayers.value = new Set();
+  if (selectedMultiBridgeKeyframes.value.size) selectedMultiBridgeKeyframes.value = new Set();
+  if (selectedMultiBridgeSegments.value.size) selectedMultiBridgeSegments.value = new Set();
 }
 
 /** Toggle a layer in the multi-layer set. Also updates the single-layer
@@ -136,6 +138,24 @@ export function toggleLayerBridgesExpanded(groupId: string, layerId: string): vo
  *  with single-layer/segment selection — selecting a bridge clears those
  *  and vice-versa, so the inspector always knows what to show. */
 export const selectedBridge = signal<{ groupId: string; pairKey: string } | null>(null);
+
+/** Bridge segment selection — mirrors `selectedSegmentIdx` for layers.
+ *  `idx` is the index of the segment's start kf in `group.bridges[pairKey]`.
+ *  Cleared when the active bridge changes. */
+export const selectedBridgeSegmentIdx = signal<number | null>(null);
+
+/** Bridge multi-selection — parallel to layer kf/seg sets. Keys use a `|`
+ *  separator because `pairKey` already contains `:`. Walked alongside the
+ *  layer sets in shift+click, box-select, and multi-drag. */
+export const selectedMultiBridgeKeyframes = signal<Set<string>>(new Set());
+export const selectedMultiBridgeSegments = signal<Set<string>>(new Set());
+export const bridgeKfKey = (groupId: string, pairKey: string, kfIdx: number): string => `${groupId}|${pairKey}|${kfIdx}`;
+export const bridgeSegKey = (groupId: string, pairKey: string, segIdx: number): string => `${groupId}|${pairKey}|${segIdx}`;
+export const parseBridgeKey = (key: string): { groupId: string; pairKey: string; idx: number } => {
+  const i1 = key.indexOf('|');
+  const i2 = key.lastIndexOf('|');
+  return { groupId: key.slice(0, i1), pairKey: key.slice(i1 + 1, i2), idx: parseInt(key.slice(i2 + 1), 10) };
+};
 
 /** When the user hovers a bridge row in the sidebar, the viewport mutes
  *  every circle except the bridge's two endpoints — a quick "show me which
@@ -202,7 +222,59 @@ export function selectBridge(groupId: string, pairKey: string): void {
   selectedSegmentIdx.value = null;
   selectedLayerId.value = null;
   selectedGroupId.value = groupId;
+  // Reset bridge segment focus when switching bridges so the inspector
+  // doesn't carry over the prior bridge's segment idx.
+  const prev = selectedBridge.value;
+  if (!prev || prev.groupId !== groupId || prev.pairKey !== pairKey) {
+    selectedBridgeSegmentIdx.value = null;
+  }
   selectedBridge.value = { groupId, pairKey };
+}
+
+/** Update the frame of a bridge keyframe by index. Mirrors layer kf drag. */
+export function moveBridgeKeyframe(groupId: string, pairKey: string, kfIdx: number, newFrame: number): void {
+  const p = project.value;
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => {
+      if (g.id !== groupId) return g;
+      const arr = (g.bridges?.[pairKey] ?? []).slice();
+      if (!arr[kfIdx]) return g;
+      arr[kfIdx] = { ...arr[kfIdx], frame: newFrame };
+      return { ...g, bridges: { ...(g.bridges ?? {}), [pairKey]: arr } };
+    }),
+  };
+}
+
+/** Drop a bridge kf that landed exactly on a neighbor's frame — the
+ *  merge convention used by layer kf drag. */
+export function mergeBridgeKeyframeAt(groupId: string, pairKey: string, kfIdx: number, neighborFrame: number): void {
+  const p = project.value;
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => {
+      if (g.id !== groupId) return g;
+      const arr = (g.bridges?.[pairKey] ?? []).filter((k, i) => i === kfIdx || k.frame !== neighborFrame);
+      return { ...g, bridges: { ...(g.bridges ?? {}), [pairKey]: arr } };
+    }),
+  };
+}
+
+/** Update easing on a bridge segment (stored on the segment's start kf —
+ *  same convention as layer keyframes). */
+export function setBridgeSegmentEasing(groupId: string, pairKey: string, segIdx: number, easing: EasingConfig): void {
+  const p = project.value;
+  pushSnapshot();
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => {
+      if (g.id !== groupId) return g;
+      const arr = (g.bridges?.[pairKey] ?? []).slice();
+      if (!arr[segIdx]) return g;
+      arr[segIdx] = { ...arr[segIdx], easing };
+      return { ...g, bridges: { ...(g.bridges ?? {}), [pairKey]: arr } };
+    }),
+  };
 }
 
 /** Sample a bridge's progress at the current frame, falling back to the

@@ -14,7 +14,7 @@ import {
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
   clearMultiSelection, clipToCanvas, hideCircles,
   selectedMultiLayers, toggleMultiLayer, effectiveMultiLayers,
-  hoveredBridge,
+  hoveredBridge, selectedBridge, selectedBridgeSegmentIdx,
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
@@ -327,12 +327,15 @@ export class ViewportRenderer {
       }
     }
 
-    // Missed every circle — deselect group/layer/segment and multi-selections,
-    // then fall through to panning. Users expect "click empty canvas" to clear
-    // the current selection just like clicking away in a design tool.
+    // Missed every circle — deselect group/layer/segment, bridge, and any
+    // multi-selections, then fall through to panning. Users expect "click
+    // empty canvas" to clear the current selection just like clicking
+    // away in a design tool.
     selectedGroupId.value = null;
     selectedLayerId.value = null;
     selectedSegmentIdx.value = null;
+    selectedBridge.value = null;
+    selectedBridgeSegmentIdx.value = null;
     clearMultiSelection();
 
     // Pan

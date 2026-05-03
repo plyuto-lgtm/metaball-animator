@@ -279,7 +279,12 @@
 }
 
 .layer-group-header.selected .layer-group-chevron {
-  opacity: 0.45;
+  color: var(--text-bright);
+  opacity: 1;
+}
+
+.layer-group-header.selected .layer-group-chevron:hover {
+  background: var(--fg-a-06);
 }
 
 .layer-group-header.selected .layer-group-name,
@@ -294,16 +299,6 @@
 [data-theme="light"] .layer-group-header.selected .layer-group-folder,
 [data-theme="light"] .layer-group-header.selected .layer-group-count {
   color: var(--text-bright);
-}
-
-.layer-group-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  /* 0.5px white ring outside the fill — gives bright/pale colors a crisp
-     edge against any sidebar background without affecting layout. */
-  box-shadow: 0 0 0 0.5px #fff;
 }
 
 .layer-group-folder {
@@ -360,11 +355,11 @@
 /* Hovering anywhere on the row lifts the chevron — same affordance as
    showing the delete button on item hover. Direct chevron hover lifts
    it further. */
-.layer-group-header:hover .layer-group-chevron {
+.layer-group-header:hover:not(.selected) .layer-group-chevron {
   opacity: 0.5;
 }
 
-.layer-group-chevron:hover {
+.layer-group-header:not(.selected) .layer-group-chevron:hover {
   opacity: 0.65;
   background: var(--fg-a-06);
 }
@@ -497,9 +492,16 @@
   color: var(--accent);
 }
 
-/* Both selection variants brighten the chevron together. */
-.layer-item.selected .layer-item-chevron {
-  opacity: 0.5;
+/* Orange chevron only on the primary-focused row. Sibling rows keep
+   the regular semitransparent chevron — same hierarchy as the group
+   header treatment. */
+.layer-item.selected.primary .layer-item-chevron {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.layer-item.selected.primary .layer-item-chevron:hover {
+  background: var(--accent-hover);
 }
 
 .layer-item.selected:hover {
