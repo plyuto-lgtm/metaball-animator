@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, setGenerativeDensity, setGroupMasterSize, getGroupMasterSize, type AlignMode } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { interpolateKeyframes } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
 import { Trash } from 'iconoir-react';
-import type { EasingConfig, CircleLayer } from '../model/types';
+import { DEFAULT_EASING, type EasingConfig, type CircleLayer } from '../model/types';
 
 export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
@@ -115,6 +115,12 @@ export function KeyframeEditor() {
   // above this return preserves Backspace/Delete behaviour.
   if (effMulti.size >= 2) return null;
 
+  // Multi-segment selection (without a multi-layer promotion — i.e. the
+  // shift-click flow that picks segments only) gets its own panel rendered
+  // by RightSidebar. Suppress the single-segment inspector in that case so
+  // we don't show two competing easing controls.
+  if (selectedMultiSegments.value.size >= 2) return null;
+
   if (!groupId || !group) return null;
 
   if (!layer) {
@@ -194,39 +200,6 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
           hint="Fades bridges between circles. 0 = bare circles, 100% = full connection."
         />
       </div>
-
-      {group.generative && (
-        <>
-          <div>
-            <div style={sectionLabel}>Grid Density</div>
-            <span class="density-stepper">
-              <button
-                class="density-stepper-btn"
-                onClick={() => setGenerativeDensity(group.id, group.generative!.density - 1)}
-                disabled={group.generative.density <= 1}
-              >−</button>
-              <span class="density-stepper-value">{group.generative.density}</span>
-              <button
-                class="density-stepper-btn"
-                onClick={() => setGenerativeDensity(group.id, group.generative!.density + 1)}
-              >+</button>
-            </span>
-          </div>
-
-          <div>
-            <UIInput
-              label="Size (px)"
-              value={Math.round(getGroupMasterSize(group.id) ?? 0)}
-              min={1}
-              max={500}
-              step={1}
-              shiftStep={10}
-              onChange={v => setGroupMasterSize(group.id, v)}
-              inline
-            />
-          </div>
-        </>
-      )}
 
       {/* Alignment lives in its own floating card above this panel —
           rendered by RightSidebar from `AlignmentButtons` directly. */}
@@ -712,4 +685,163 @@ function miniBtnStyle(disabled: boolean): Record<string, string> {
     opacity: disabled ? '0.4' : '1',
     lineHeight: '1',
   };
+}
+
+// ─── Multi-Segment Easing Editor ───
+
+/** Inspector shown when 2+ timeline segments are multi-selected (shift-click
+ *  on segments, or box-select capturing several). Mirrors `SegmentEditor`'s
+ *  layout but applies edits across the whole set in one snapshot. */
+export function MultiSegmentEditor() {
+  const segs = selectedMultiSegments.value;
+  if (segs.size < 2) return null;
+
+  const easings = getSelectedSegmentEasings();
+  if (easings.length === 0) return null;
+
+  const allSame = easings.every(e => easingEqual(e, easings[0]));
+
+  const onChange = (next: EasingConfig) => applyEasingToSelectedSegments(next);
+
+  return (
+    <div style={panelStyle}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+          Segments
+        </div>
+        <span style={{
+          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
+          background: 'var(--fg-a-06)',
+          padding: '1px 5px', borderRadius: '2px',
+          textTransform: 'uppercase', letterSpacing: '0.5px',
+        }}>
+          {segs.size} selected
+        </span>
+      </div>
+
+      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px' }}>
+        <div style={sectionLabel}>Easing</div>
+        {allSame ? (
+          <EasingPicker value={easings[0]} onChange={onChange} />
+        ) : (
+          <MixedEasingPlaceholder onApply={() => onChange(DEFAULT_EASING)} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Empty-state shown when the multi-selected segments don't share a
+ *  single easing. The dropdown reads "Mixed" and the would-be preview
+ *  area carries an explicit "Apply to all" affordance — picking through
+ *  the dropdown directly would feel like an accidental override. */
+function MixedEasingPlaceholder({ onApply }: { onApply: () => void }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <div
+        style={{
+          height: '28px',
+          padding: '0 10px',
+          display: 'flex',
+          alignItems: 'center',
+          color: 'var(--text-dim)',
+          background: 'var(--fg-a-02)',
+          border: '1px solid var(--border)',
+          borderRadius: '4px',
+          fontSize: 'var(--fs-md)',
+          fontStyle: 'italic',
+        }}
+        title="Selected segments use different easings"
+      >
+        Mixed
+      </div>
+      <div
+        style={{
+          height: '96px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          color: 'var(--text-dim)',
+          background: 'var(--fg-a-02)',
+          border: '1px dashed var(--border)',
+          borderRadius: '4px',
+        }}
+      >
+        <button
+          onClick={onApply}
+          style={{
+            height: '24px',
+            padding: '0 12px',
+            background: 'var(--accent, #ff6b35)',
+            color: '#fff',
+            border: 0,
+            borderRadius: '3px',
+            fontSize: 'var(--fs-sm)',
+            fontWeight: 600,
+            cursor: 'pointer',
+            letterSpacing: '0.3px',
+          }}
+        >
+          Apply to all
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Bridge editor (per-pair connection progress) ───
+
+/** Inspector card for an active bridge selection. Shows "A ↔ B" + a 0–1
+ *  progress slider with quick None / Full buttons. Edits create/update a
+ *  bridge keyframe at the current frame so changes are animatable. */
+export function BridgeEditor() {
+  const sel = selectedBridge.value;
+  if (!sel) return null;
+  const group = project.value.groups.find(g => g.id === sel.groupId);
+  if (!group) return null;
+  const [idA, idB] = sel.pairKey.split('__');
+  const a = group.circles.find(c => c.id === idA);
+  const b = group.circles.find(c => c.id === idB);
+  if (!a || !b) return null;
+
+  const value = getBridgeProgressAtCurrentFrame(group, sel.pairKey);
+  const set = (v: number) => setBridgeProgressAtCurrentFrame(group.id, sel.pairKey, v);
+
+  return (
+    <div style={panelStyle}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{
+          fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
+          textTransform: 'uppercase', letterSpacing: '0.8px',
+        }}>
+          Bridge
+        </span>
+        <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
+          F {currentFrame.value}
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-md)', color: 'var(--text)' }}>
+        <span>{a.name}</span>
+        <span style={{ opacity: 0.6 }}>↔</span>
+        <span>{b.name}</span>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6 }}>
+        <UIButton size="sm" variant="ghost" onClick={() => set(0)} active={value <= 0.001}>None</UIButton>
+        <UIButton size="sm" variant="ghost" onClick={() => set(1)} active={value >= 0.999}>Full</UIButton>
+      </div>
+
+      <UISlider
+        label="Progress"
+        value={value}
+        min={0} max={1} step={0.01}
+        onChange={set}
+        fmt={v => `${Math.round(v * 100)}%`}
+        hint="0 = no bridge, 100% = full connection. Edits create/update a keyframe at the current frame."
+      />
+    </div>
+  );
 }

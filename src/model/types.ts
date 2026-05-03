@@ -18,6 +18,15 @@ export interface Keyframe {
   easing: EasingConfig; // easing OUT of this keyframe (toward next)
 }
 
+/** Per-bridge progress keyframe. Bridges connect a pair of circles inside
+ *  a group; their 0–1 progress is independently animatable so a connection
+ *  can fade in/out on its own timeline without affecting other bridges. */
+export interface BridgeKeyframe {
+  frame: number;
+  value: number; // 0 = no bridge, 1 = full
+  easing: EasingConfig;
+}
+
 // ─── Layers & Groups ───
 
 export interface CircleRelation {
@@ -75,24 +84,6 @@ export interface ConnectionParams {
   proximityWeight: number;
 }
 
-/** Generative-group layout metadata.
- *
- *  When present on a `MetaballGroup`, the group is in "generative" mode:
- *  every circle shares a uniform size and snaps to a slot on a regular
- *  grid that's recomputed from the canvas viewport + density. The grid is
- *  centered with a per-cell `slotSize`; circles' x/y always sit on a slot
- *  center. `density` is the user-facing stepper value: 1 = base, each
- *  step adds one more slot per shorter side.
- */
-export interface GenerativeMeta {
-  density: number;
-  cols: number;
-  rows: number;
-  slotSize: number;
-  originX: number;
-  originY: number;
-}
-
 export interface MetaballGroup {
   id: string;
   name: string;
@@ -100,13 +91,20 @@ export interface MetaballGroup {
   circles: CircleLayer[];
   connection: ConnectionParams;
   visible: boolean;
-  /** Present when this group is grid-generative (snap to slots, neighbour
-   *  relations, uniform radius). Plain groups omit this field entirely. */
-  generative?: GenerativeMeta;
   /** 0–1 scalar that fades the connection between circles. 0 = bare
    *  circles, no bridges or stubs; 1 = full connection (current default).
-   *  Static for now; a future iteration will add a keyframe track for it. */
+   *  Acts as the *default* — when a pair has its own `bridges[pair]`
+   *  keyframes, those override this value for that pair only. */
   connectionProgress?: number;
+  /** Per-pair bridge timelines. Keyed by `bridgePairKey(idA, idB)` so the
+   *  pair (A,B) and (B,A) share a single timeline. Empty / missing entries
+   *  fall back to the group-level `connectionProgress`. */
+  bridges?: Record<string, BridgeKeyframe[]>;
+}
+
+/** Stable key for a circle pair regardless of order. */
+export function bridgePairKey(idA: string, idB: string): string {
+  return idA < idB ? `${idA}__${idB}` : `${idB}__${idA}`;
 }
 
 // ─── Project ───

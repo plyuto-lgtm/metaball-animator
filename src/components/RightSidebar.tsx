@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers, selectedMultiKeyframes } from '../model/store';
-import { KeyframeEditor, AlignmentButtons, RelationEditor } from './KeyframeEditor';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers, selectedMultiKeyframes, selectedMultiSegments, selectedBridge } from '../model/store';
+import { KeyframeEditor, AlignmentButtons, RelationEditor, MultiSegmentEditor, BridgeEditor } from './KeyframeEditor';
 
 type Corner = 'rb' | 'rt' | 'lb' | 'lt';
 
@@ -9,8 +9,15 @@ const MARGIN = 12;
 export function RightSidebar() {
   // Show whenever there's a group focus OR a cross-group multi-selection
   // (the alignment-only panel needs to render even when the multi-set was
-  // promoted purely from "all keyframes selected" without a primary group).
-  if (!selectedGroupId.value && effectiveMultiLayers.value.size < 2) return null;
+  // promoted purely from "all keyframes selected" without a primary group),
+  // OR a multi-segment selection (segments don't promote layers, so we'd
+  // bail early without this branch).
+  if (
+    !selectedGroupId.value
+    && effectiveMultiLayers.value.size < 2
+    && selectedMultiSegments.value.size < 2
+    && !selectedBridge.value
+  ) return null;
 
   const [corner, setCorner] = useState<Corner>('rb');
   const [dragging, setDragging] = useState(false);
@@ -99,8 +106,14 @@ export function RightSidebar() {
 
   // The per-item inspector is suppressed in multi-selection mode (the
   // alignment card carries the only action that applies to a heterogeneous
-  // set). Skip rendering an empty card chrome in that case.
-  const showInspector = effectiveMultiLayers.value.size < 2 && !!selectedGroupId.value;
+  // set). Bridge selection also takes priority — the bridge editor replaces
+  // the keyframe editor when a bridge row is the active focus.
+  const showBridge = !!selectedBridge.value;
+  const showInspector = !showBridge
+    && effectiveMultiLayers.value.size < 2
+    && selectedMultiSegments.value.size < 2
+    && !!selectedGroupId.value;
+  const showMultiSegment = !showBridge && selectedMultiSegments.value.size >= 2;
 
   // The relation editor appears as its own floating card whenever a
   // single circle is selected inside a group of 2+ — i.e. when
@@ -137,6 +150,16 @@ export function RightSidebar() {
           <KeyframeEditor />
         </div>
       )}
+      {showMultiSegment && (
+        <div class="floating-panel">
+          <MultiSegmentEditor />
+        </div>
+      )}
+      {showBridge && (
+        <div class="floating-panel">
+          <BridgeEditor />
+        </div>
+      )}
       {relationContext && (
         <div class="floating-panel" style={{ padding: '10px 12px' }}>
           <RelationEditor layer={relationContext.layer} group={relationContext.group} />
@@ -150,6 +173,11 @@ export function RightSidebar() {
  *  the current selection. Returns `null` when there's no meaningful target
  *  (e.g. a segment is selected, where alignment doesn't apply). */
 function computeAlignLayerIds(): string[] | null {
+  // Bridges aren't spatial — alignment doesn't apply, so the rail stays
+  // hidden whenever the user is editing a bridge (regardless of which
+  // keyframe / segment of the bridge is the active sub-focus).
+  if (selectedBridge.value) return null;
+
   const effMulti = effectiveMultiLayers.value;
   if (effMulti.size >= 2) return Array.from(effMulti);
 

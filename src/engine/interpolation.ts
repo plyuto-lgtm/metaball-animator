@@ -1,4 +1,4 @@
-import type { Keyframe, EasingConfig, CircleState } from '../model/types';
+import type { Keyframe, BridgeKeyframe, CircleState } from '../model/types';
 import { evaluateEasing } from './easing';
 
 /**
@@ -56,4 +56,29 @@ export function interpolateKeyframes(keyframes: Keyframe[], frame: number): Circ
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+/** Sample a bridge progress timeline at `frame`. Same hold-and-ease shape
+ *  as `interpolateKeyframes` but on a single scalar 0–1 value. Returns
+ *  null when the timeline is empty so callers can fall back to a default. */
+export function interpolateBridge(keys: BridgeKeyframe[] | undefined, frame: number): number | null {
+  if (!keys || keys.length === 0) return null;
+  if (keys.length === 1) return clamp01(keys[0].value);
+  if (frame <= keys[0].frame) return clamp01(keys[0].value);
+  if (frame >= keys[keys.length - 1].frame) return clamp01(keys[keys.length - 1].value);
+
+  let prevIdx = 0;
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (keys[i].frame <= frame && keys[i + 1].frame >= frame) { prevIdx = i; break; }
+  }
+  const prev = keys[prevIdx];
+  const next = keys[prevIdx + 1];
+  const dur = next.frame - prev.frame;
+  if (dur === 0) return clamp01(next.value);
+  const t = evaluateEasing(prev.easing, (frame - prev.frame) / dur);
+  return clamp01(lerp(prev.value, next.value, t));
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }

@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import type { RefObject, ComponentChildren } from 'preact';
 import {
-  project, showDebug, snapToPixel, clipToCanvas, cameraZoom, zoomCommand,
+  project, showDebug, snapToPixel, clipToCanvas, hideCircles, cameraZoom, zoomCommand,
   nudgeStep, nudgeStepShift, setProjectName,
 } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Download, Magnet, NavArrowRight } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, Magnet, NavArrowRight, Atom } from 'iconoir-react';
 import { UIButton, UIToggle } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
 import { themeChoice, setTheme, resolvedTheme, type ThemeChoice } from '../model/theme';
@@ -35,6 +35,9 @@ export function Toolbar({ onExport }: Props) {
         {/* ── Dev toggles (not part of the three menus — kept standalone) ── */}
         <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel">
           <Magnet width={16} height={16} />
+        </UIButton>
+        <UIButton icon active={hideCircles.value} onClick={() => { hideCircles.value = !hideCircles.value; }} title="Bridges only (hide circles)">
+          <Atom width={16} height={16} />
         </UIButton>
         <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Debug">
           <Bug width={16} height={16} />

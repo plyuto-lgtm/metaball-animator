@@ -1,7 +1,7 @@
 import { signal, computed } from '@preact/signals';
-import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, CircleLayer, EasingConfig, GenerativeMeta } from './types';
-import { DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, nextGroupColor, uid } from './types';
-import { interpolateKeyframes } from '../engine/interpolation';
+import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, BridgeKeyframe, CircleLayer, EasingConfig } from './types';
+import { DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, bridgePairKey, nextGroupColor, uid } from './types';
+import { interpolateKeyframes, interpolateBridge } from '../engine/interpolation';
 import { pushSnapshot } from './history';
 
 // ─── Core Signals ───
@@ -104,6 +104,139 @@ export function toggleMultiLayer(groupId: string, layerId: string): void {
   selectedLayerId.value = layerId;
 }
 
+// ─── Bridges (per-pair connection-progress timelines) ───
+//
+// Each circle pair within a group has an optional, independently-animated
+// 0–1 progress value. The data lives on the group as `bridges[pairKey]`
+// (see types.ts). UI state — which layers' bridge sub-rows are open, and
+// which bridge is currently selected — is held below.
+
+/** Layers whose bridge sub-rows are shown in the sidebar.
+ *  Key = `groupId:layerId`. Only layers with at least one connection get a
+ *  toggle, so the set never contains entries without bridges. */
+export const expandedBridges = signal<Set<string>>(new Set());
+
+const layerBridgesKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
+
+export function isLayerBridgesExpanded(groupId: string, layerId: string): boolean {
+  return expandedBridges.value.has(layerBridgesKey(groupId, layerId));
+}
+
+export function toggleLayerBridgesExpanded(groupId: string, layerId: string): void {
+  const k = layerBridgesKey(groupId, layerId);
+  const next = new Set(expandedBridges.value);
+  if (next.has(k)) next.delete(k); else next.add(k);
+  expandedBridges.value = next;
+  // Manual toggle invalidates the header expand-with-kfs state machine.
+  autoToggleStateForExpandKfs.value = null;
+}
+
+/** The currently-selected bridge identity. `groupId` + `pairKey` uniquely
+ *  identifies the bridge across the whole project. Mutually exclusive
+ *  with single-layer/segment selection — selecting a bridge clears those
+ *  and vice-versa, so the inspector always knows what to show. */
+export const selectedBridge = signal<{ groupId: string; pairKey: string } | null>(null);
+
+/** When the user hovers a bridge row in the sidebar, the viewport mutes
+ *  every circle except the bridge's two endpoints — a quick "show me which
+ *  pair this is" affordance without a click. Cleared on row pointer-leave. */
+export const hoveredBridge = signal<{ groupId: string; pairKey: string } | null>(null);
+
+/** "Expand-everything-animated" header toggle.
+ *
+ *  First click → opens every group + every layer's bridge sub-list that
+ *  has at least one keyframe somewhere underneath it (so the user lands
+ *  on a clean "show me where the animation lives" view).
+ *  Second consecutive click → collapses every group and every bridges
+ *  sub-list, regardless of content. Manual collapse/expand between
+ *  clicks resets the toggle so the next press opens-with-kfs again. */
+const autoToggleStateForExpandKfs = signal<'expanded' | 'collapsed' | null>(null);
+
+export function expandAllWithKeyframes(): void {
+  const p = project.value;
+  // Clear group-level intent so every group is visually expanded.
+  collapsedGroups.value = new Set();
+  // Build the expanded-bridges set from layers whose pair-timelines hold
+  // any keyframes. Layers with no animated bridges stay closed so the
+  // sidebar isn't pointlessly tall.
+  const next = new Set<string>();
+  for (const g of p.groups) {
+    if (!g.bridges) continue;
+    for (const layer of g.circles) {
+      const targets = layer.relation.targets.filter(tid => g.circles.some(c => c.id === tid));
+      const hasAnimated = targets.some(tid => {
+        const pkey = bridgePairKey(layer.id, tid);
+        return (g.bridges?.[pkey] ?? []).length > 0;
+      });
+      if (hasAnimated) next.add(`${g.id}:${layer.id}`);
+    }
+  }
+  expandedBridges.value = next;
+  autoToggleStateForExpandKfs.value = 'expanded';
+}
+
+export function collapseAll(): void {
+  const p = project.value;
+  collapsedGroups.value = new Set(p.groups.map(g => g.id));
+  expandedBridges.value = new Set();
+  // Clear focus so a previously-selected group doesn't force-open one.
+  selectedGroupId.value = null;
+  selectedLayerId.value = null;
+  selectedBridge.value = null;
+  autoToggleStateForExpandKfs.value = 'collapsed';
+}
+
+/** Header-button entry point. Toggles between `expandAllWithKeyframes`
+ *  and `collapseAll` based on whether the previous press is still in
+ *  effect (no manual change in between). */
+export function toggleExpandWithKeyframes(): void {
+  if (autoToggleStateForExpandKfs.value === 'expanded') collapseAll();
+  else expandAllWithKeyframes();
+}
+
+
+export function selectBridge(groupId: string, pairKey: string): void {
+  // Selecting a bridge clears the layer-level single selection so the
+  // inspector switches cleanly to the bridge panel.
+  clearMultiSelection();
+  selectedSegmentIdx.value = null;
+  selectedLayerId.value = null;
+  selectedGroupId.value = groupId;
+  selectedBridge.value = { groupId, pairKey };
+}
+
+/** Sample a bridge's progress at the current frame, falling back to the
+ *  group's `connectionProgress` (default 1) when the pair has no timeline. */
+export function getBridgeProgressAtCurrentFrame(group: MetaballGroup, pairKey: string): number {
+  const kfs = group.bridges?.[pairKey];
+  const sampled = interpolateBridge(kfs, currentFrame.value);
+  if (sampled !== null) return sampled;
+  return Math.max(0, Math.min(1, group.connectionProgress ?? 1));
+}
+
+/** Set the bridge progress for `pairKey` at the current frame — creates a
+ *  keyframe if none exists at that frame, otherwise updates the existing
+ *  one. Pushes a history snapshot. */
+export function setBridgeProgressAtCurrentFrame(groupId: string, pairKey: string, value: number): void {
+  const v = Math.max(0, Math.min(1, value));
+  const frame = currentFrame.value;
+  const p = project.value;
+  const groups = p.groups.map(g => {
+    if (g.id !== groupId) return g;
+    const existing = (g.bridges?.[pairKey] ?? []).slice();
+    const at = existing.findIndex(k => k.frame === frame);
+    if (at >= 0) {
+      existing[at] = { ...existing[at], value: v };
+    } else {
+      existing.push({ frame, value: v, easing: DEFAULT_EASING });
+      existing.sort((a, b) => a.frame - b.frame);
+    }
+    return { ...g, bridges: { ...(g.bridges ?? {}), [pairKey]: existing } };
+  });
+  pushSnapshot();
+  project.value = { ...p, groups };
+}
+
 export const showDebug = signal(true);
 // When hovering relation toggles, show preview connections on canvas
 export const relationPreviewCircleId = signal<string | null>(null);
@@ -115,6 +248,78 @@ export const snapToPixel = signal(true);
  *  rect — a "preview-export" mode so anything outside the canvas is
  *  hidden on-screen the same way it would be in the final output. */
 export const clipToCanvas = signal(true);
+
+/** When on, the viewport skips circle fills and renders bridges/stubs
+ *  only — useful for inspecting the connection geometry without the
+ *  circle silhouettes drawn on top. Selection rings and debug overlays
+ *  still draw at the circles' positions so they remain interactable. */
+export const hideCircles = signal(false);
+
+/** User-intent set of collapsed group IDs. UI-only — not persisted in
+ *  the project file. The *displayed* state is intent AND-NOT selection:
+ *  selecting a group forces it visually open while preserving the user's
+ *  collapse intent, so deselecting restores the prior collapsed state.
+ *  Use `isGroupCollapsedDisplay()` for layout decisions. */
+export const collapsedGroups = signal<Set<string>>(new Set());
+
+export function isGroupCollapsedDisplay(groupId: string): boolean {
+  if (selectedGroupId.value === groupId) return false;
+  return collapsedGroups.value.has(groupId);
+}
+
+/** Toggle the *visible* collapse state. Always reflects the user's click:
+ *  collapsing a currently-selected group also clears the selection so the
+ *  group actually collapses on screen instead of silently flipping intent. */
+export function toggleGroupCollapsed(groupId: string): void {
+  const intent = collapsedGroups.value.has(groupId);
+  const isSelected = selectedGroupId.value === groupId;
+  // Currently displayed state = intent && !selected
+  const displayedCollapsed = intent && !isSelected;
+  const next = new Set(collapsedGroups.value);
+  if (displayedCollapsed) {
+    // Expand: drop intent.
+    next.delete(groupId);
+  } else {
+    // Collapse: set intent. If the forced-open selection is masking it,
+    // clear selection too so the user sees the collapse take effect.
+    next.add(groupId);
+    if (isSelected) {
+      clearMultiSelection();
+      selectedGroupId.value = null;
+      selectedLayerId.value = null;
+    }
+  }
+  collapsedGroups.value = next;
+  // Manual toggle invalidates the header expand-with-kfs state machine.
+  autoToggleStateForExpandKfs.value = null;
+}
+
+// ─── Group reorder (drag-and-drop) ───
+// The render order in `project.groups` is the canvas z-order: later
+// entries paint on top. Reordering here updates both layer list and
+// canvas in one step.
+export const draggingGroupId = signal<string | null>(null);
+export const dragOverGroupId = signal<string | null>(null);
+export const dragOverPosition = signal<'above' | 'below'>('above');
+
+export function moveGroup(sourceId: string, targetId: string, position: 'above' | 'below'): void {
+  if (sourceId === targetId) return;
+  const p = project.value;
+  const groups = p.groups;
+  const srcIdx = groups.findIndex(g => g.id === sourceId);
+  const tgtIdx = groups.findIndex(g => g.id === targetId);
+  if (srcIdx < 0 || tgtIdx < 0) return;
+  // Compute target insertion index after removal of source, accounting
+  // for the position relative to the target group.
+  let insertAt = tgtIdx + (position === 'below' ? 1 : 0);
+  if (srcIdx < tgtIdx) insertAt -= 1;
+  if (insertAt === srcIdx) return;
+  pushSnapshot();
+  const next = groups.slice();
+  const [moved] = next.splice(srcIdx, 1);
+  next.splice(insertAt, 0, moved);
+  project.value = { ...p, groups: next };
+}
 
 /** Arrow-key nudge steps (world pixels). `nudgeStep` is the plain arrow
  *  distance; `nudgeStepShift` kicks in when Shift is held. Exposed as
@@ -329,230 +534,6 @@ export function setProjectFps(newFps: number): void {
   currentFrame.value = Math.max(0, Math.min(project.value.duration - 1, scale(currentFrame.value)));
 }
 
-// ─── Generative groups ───
-
-/** Compute the slot grid for a generative group. Layout strategy:
- *   • A "base count" along the shorter canvas axis sets slot size:
- *     density 1 → 4 slots, density 2 → 5, density 3 → 6, …
- *   • Cols/rows are then derived by tiling the canvas with that slot
- *     size, rounded so slots fit without overflow.
- *   • Origin centers the tiled grid in the canvas: any leftover from the
- *     non-integer fit becomes equal margin on both sides. */
-export function computeGenerativeGrid(
-  viewport: { width: number; height: number },
-  density: number,
-): GenerativeMeta {
-  const d = Math.max(1, Math.round(density));
-  const baseCount = 3 + d; // 1 → 4, 2 → 5, 3 → 6, …
-  const slotSize = Math.min(viewport.width, viewport.height) / baseCount;
-  const cols = Math.max(1, Math.floor(viewport.width / slotSize));
-  const rows = Math.max(1, Math.floor(viewport.height / slotSize));
-  const originX = (viewport.width - cols * slotSize) / 2 + slotSize / 2;
-  const originY = (viewport.height - rows * slotSize) / 2 + slotSize / 2;
-  return { density: d, cols, rows, slotSize, originX, originY };
-}
-
-/** Center of slot (col, row) in canvas coordinates. */
-export function generativeSlotCenter(g: GenerativeMeta, col: number, row: number) {
-  return { x: g.originX + col * g.slotSize, y: g.originY + row * g.slotSize };
-}
-
-/** Nearest slot indices for a world (x, y), clamped to the grid bounds. */
-export function generativeNearestSlot(g: GenerativeMeta, x: number, y: number): { col: number; row: number } {
-  const col = Math.max(0, Math.min(g.cols - 1, Math.round((x - g.originX) / g.slotSize)));
-  const row = Math.max(0, Math.min(g.rows - 1, Math.round((y - g.originY) / g.slotSize)));
-  return { col, row };
-}
-
-/** Build the full set of grid circles for a generative meta. Each cell
- *  becomes a circle with a single keyframe at frame 0, all sharing the
- *  same radius. Relations wire each circle to its 4 axis-aligned
- *  neighbours so connection rendering only spans grid edges. */
-/** `radiusFactor` is the fraction of `slotSize` used as each circle's
- *  radius. ~0.5 sits flush against neighbours; <0.5 leaves visible gaps;
- *  >0.5 overlaps and creates the connected-sheet look. */
-function buildGenerativeCircles(g: GenerativeMeta, radiusFactor: number = 0.6): CircleLayer[] {
-  const radius = g.slotSize * radiusFactor;
-  const circles: CircleLayer[] = [];
-  for (let r = 0; r < g.rows; r++) {
-    for (let c = 0; c < g.cols; c++) {
-      const center = generativeSlotCenter(g, c, r);
-      circles.push({
-        id: uid(),
-        name: `Cell ${r}-${c}`,
-        keyframes: [{
-          frame: 0,
-          x: center.x,
-          y: center.y,
-          radius,
-          easing: { ...DEFAULT_EASING },
-        }],
-        visible: true,
-        locked: false,
-        relation: { targets: [] },
-      });
-    }
-  }
-  // 4-neighbour relations (left/right/up/down) — keeps bridges aligned to
-  // grid edges, no diagonal cross-connects which would feel busy at scale.
-  const idAt = (r: number, c: number): string | undefined =>
-    (r >= 0 && r < g.rows && c >= 0 && c < g.cols) ? circles[r * g.cols + c].id : undefined;
-  for (let r = 0; r < g.rows; r++) {
-    for (let c = 0; c < g.cols; c++) {
-      const targets: string[] = [];
-      const l = idAt(r, c - 1); if (l) targets.push(l);
-      const right = idAt(r, c + 1); if (right) targets.push(right);
-      const up = idAt(r - 1, c); if (up) targets.push(up);
-      const down = idAt(r + 1, c); if (down) targets.push(down);
-      circles[r * g.cols + c].relation.targets = targets;
-    }
-  }
-  return circles;
-}
-
-/** Set every circle's every keyframe radius to `px` for the given group.
- *  Used by the "Master Size" control on generative groups: a single number
- *  that drives the uniform circle size, since all cells share radius by
- *  contract. Position/easing keyframes are untouched, so any x/y animation
- *  survives a size edit. */
-export function setGroupMasterSize(groupId: string, px: number): void {
-  const r = Math.max(1, px);
-  const p = project.value;
-  const target = p.groups.find(g => g.id === groupId);
-  if (!target) return;
-  pushSnapshot();
-  project.value = {
-    ...p,
-    groups: p.groups.map(g => g.id !== groupId ? g : ({
-      ...g,
-      circles: g.circles.map(c => ({
-        ...c,
-        keyframes: c.keyframes.map(k => ({ ...k, radius: r })),
-      })),
-    })),
-  };
-}
-
-/** Read the current master size for a group: returns the radius of the
- *  first keyframe of the first circle, or null if the group is empty.
- *  Generative groups guarantee a uniform radius across cells; this is the
- *  shared value. */
-export function getGroupMasterSize(groupId: string): number | null {
-  const g = project.value.groups.find(g => g.id === groupId);
-  return g?.circles[0]?.keyframes[0]?.radius ?? null;
-}
-
-export function addGenerativeGroup(density: number = 1, radiusFactor: number = 0.6): void {
-  pushSnapshot();
-  const p = project.value;
-  const meta = computeGenerativeGrid(p.viewport, density);
-  const circles = buildGenerativeCircles(meta, radiusFactor);
-  const idx = p.groups.length + 1;
-  const g: MetaballGroup = {
-    id: uid(),
-    name: `Generative ${idx}`,
-    color: nextGroupColor(),
-    circles,
-    connection: { ...DEFAULT_CONNECTION },
-    visible: true,
-    generative: meta,
-  };
-  project.value = { ...p, groups: [...p.groups, g] };
-  selectedGroupId.value = g.id;
-}
-
-/** Bump a generative group's density. The grid is fully rebuilt — keyframe
- *  history for the old circles is dropped, since "regenerate the grid" is
- *  the explicit intent here. Callers that want to preserve animations
- *  should clone the group first. */
-export function setGenerativeDensity(groupId: string, density: number): void {
-  const d = Math.max(1, Math.round(density));
-  const p = project.value;
-  const target = p.groups.find(g => g.id === groupId);
-  if (!target?.generative || target.generative.density === d) return;
-  pushSnapshot();
-  const meta = computeGenerativeGrid(p.viewport, d);
-  const circles = buildGenerativeCircles(meta);
-  project.value = {
-    ...p,
-    groups: p.groups.map(g => g.id === groupId ? { ...g, generative: meta, circles } : g),
-  };
-  // The selected layer is now stale — clear so the editor doesn't reference
-  // a circle that no longer exists.
-  if (selectedGroupId.value === groupId) selectedLayerId.value = null;
-}
-
-/** Re-add a circle into the first empty slot of a generative group. Empty
- *  is defined as "no existing circle's first-keyframe x/y matches the slot
- *  center" — robust to drag-snapped positions since drags always land on
- *  slot centers. Returns the new circle's id, or null if every slot is
- *  occupied. */
-export function addCircleToGenerativeGroup(groupId: string): string | null {
-  const p = project.value;
-  const target = p.groups.find(g => g.id === groupId);
-  if (!target?.generative) return null;
-  const meta = target.generative;
-  const tol = 0.5;
-  const occupied = new Set<string>();
-  for (const c of target.circles) {
-    const k = c.keyframes[0];
-    if (!k) continue;
-    const slot = generativeNearestSlot(meta, k.x, k.y);
-    const ctr = generativeSlotCenter(meta, slot.col, slot.row);
-    if (Math.abs(k.x - ctr.x) < tol && Math.abs(k.y - ctr.y) < tol) {
-      occupied.add(`${slot.col},${slot.row}`);
-    }
-  }
-  for (let r = 0; r < meta.rows; r++) {
-    for (let c = 0; c < meta.cols; c++) {
-      if (occupied.has(`${c},${r}`)) continue;
-      pushSnapshot();
-      const center = generativeSlotCenter(meta, c, r);
-      const id = uid();
-      const newCircle: CircleLayer = {
-        id,
-        name: `Cell ${r}-${c}`,
-        keyframes: [{
-          frame: 0,
-          x: center.x,
-          y: center.y,
-          radius: meta.slotSize * 0.6,
-          easing: { ...DEFAULT_EASING },
-        }],
-        visible: true,
-        locked: false,
-        relation: { targets: [] },
-      };
-      // Wire neighbours both ways so existing circles also pick up the
-      // bridge to the new cell.
-      const findId = (rr: number, cc: number): string | undefined => {
-        for (const cir of target.circles) {
-          const k = cir.keyframes[0];
-          if (!k) continue;
-          const ctr = generativeSlotCenter(meta, cc, rr);
-          if (Math.abs(k.x - ctr.x) < tol && Math.abs(k.y - ctr.y) < tol) return cir.id;
-        }
-        return undefined;
-      };
-      const neighbours = [
-        findId(r, c - 1), findId(r, c + 1), findId(r - 1, c), findId(r + 1, c),
-      ].filter((x): x is string => !!x);
-      newCircle.relation.targets = neighbours;
-      const updatedCircles = [
-        ...target.circles.map(cir => neighbours.includes(cir.id)
-          ? { ...cir, relation: { ...cir.relation, targets: [...cir.relation.targets, id] } }
-          : cir),
-        newCircle,
-      ];
-      project.value = {
-        ...p,
-        groups: p.groups.map(g => g.id === groupId ? { ...g, circles: updatedCircles } : g),
-      };
-      return id;
-    }
-  }
-  return null;
-}
 
 export function addGroup(): void {
   pushSnapshot();
@@ -574,6 +555,13 @@ export function removeGroup(groupId: string): void {
   project.value = { ...p, groups: p.groups.filter(g => g.id !== groupId) };
   if (selectedGroupId.value === groupId) {
     selectedGroupId.value = p.groups[0]?.id ?? null;
+  }
+  // Drop the deleted group from collapse intent so the set doesn't
+  // accumulate stale IDs across the session.
+  if (collapsedGroups.value.has(groupId)) {
+    const next = new Set(collapsedGroups.value);
+    next.delete(groupId);
+    collapsedGroups.value = next;
   }
 }
 
@@ -828,6 +816,75 @@ export function flipSelectedSegment(): boolean {
     }),
   };
   return true;
+}
+
+// ─── Multi-segment easing ───
+
+/** Structural compare for two easing configs. JSON.stringify is fine
+ *  here — every nested value is a plain number/string and arrays are
+ *  small (4 floats for bezier), so the cost is negligible compared to
+ *  re-rendering the inspector. */
+export function easingEqual(a: EasingConfig, b: EasingConfig): boolean {
+  if (a.type !== b.type) return false;
+  if (a.type === 'custom') {
+    return JSON.stringify(a.bezier ?? null) === JSON.stringify(b.bezier ?? null);
+  }
+  if (a.type === 'spring') {
+    return JSON.stringify(a.spring ?? null) === JSON.stringify(b.spring ?? null);
+  }
+  return true;
+}
+
+/** Resolve every multi-selected segment to its easing (the easing on the
+ *  segment's start keyframe). Returns an empty array if the selection is
+ *  empty or if every key fails to resolve. */
+export function getSelectedSegmentEasings(): EasingConfig[] {
+  const out: EasingConfig[] = [];
+  const segs = selectedMultiSegments.value;
+  if (segs.size === 0) return out;
+  const p = project.value;
+  // Index layers by id once — the multi-set can grow large during a wide
+  // box-select and a per-key linear scan would be O(segs * groups * circles).
+  const layerById = new Map<string, CircleLayer>();
+  for (const g of p.groups) for (const l of g.circles) layerById.set(l.id, l);
+  for (const key of segs) {
+    const [layerId, idxStr] = key.split(':');
+    const l = layerById.get(layerId);
+    if (!l) continue;
+    const kf = l.keyframes[parseInt(idxStr, 10)];
+    if (kf) out.push(kf.easing);
+  }
+  return out;
+}
+
+/** Apply one easing to every multi-selected segment. Single snapshot so
+ *  undo restores the prior heterogeneous state in one step. */
+export function applyEasingToSelectedSegments(easing: EasingConfig): void {
+  const segs = selectedMultiSegments.value;
+  if (segs.size === 0) return;
+  const byLayer = new Map<string, Set<number>>();
+  for (const key of segs) {
+    const [layerId, idxStr] = key.split(':');
+    let s = byLayer.get(layerId);
+    if (!s) { s = new Set(); byLayer.set(layerId, s); }
+    s.add(parseInt(idxStr, 10));
+  }
+  pushSnapshot();
+  const p = project.value;
+  project.value = {
+    ...p,
+    groups: p.groups.map(g => ({
+      ...g,
+      circles: g.circles.map(l => {
+        const idxs = byLayer.get(l.id);
+        if (!idxs) return l;
+        return {
+          ...l,
+          keyframes: l.keyframes.map((k, i) => idxs.has(i) ? { ...k, easing } : k),
+        };
+      }),
+    })),
+  };
 }
 
 // ─── Stagger ───

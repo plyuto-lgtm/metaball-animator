@@ -4,16 +4,17 @@ import {
   mergeTangents, bridgeSources, stubSource, capBridgeHandles, capConeHandles,
   type Circle, type MetaballResult, type ConicalStubResult, type Point, type MergeSource,
 } from '../engine/metaball';
-import { getCirclePairsFromRelations } from '../model/types';
+import { getCirclePairsFromRelations, bridgePairKey } from '../model/types';
 import type { GroupState, ConnectionParams } from '../model/types';
+import { interpolateBridge } from '../engine/interpolation';
 import {
   frameStates, currentFrame, project, showDebug,
   selectedGroupId, selectedLayerId, selectedSegmentIdx, setKeyframeAtCurrentFrame,
   setKeyframesAtCurrentFrameBatch,
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
-  clearMultiSelection, clipToCanvas,
+  clearMultiSelection, clipToCanvas, hideCircles,
   selectedMultiLayers, toggleMultiLayer, effectiveMultiLayers,
-  generativeNearestSlot, generativeSlotCenter,
+  hoveredBridge,
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
@@ -96,9 +97,10 @@ function themeColors() {
     canvasBorder: light ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.12)',
     corner: light ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.2)',
     // Rulers: plain white in light (no cream tint) to match the clean
-    // document look; keep the semi-opaque near-black in dark.
-    rulerBg: 'rgba(255,255,255,0.50)',
-    rulerBgCorner: 'rgba(255,255,255,0.60)',
+    // document look; in dark mode tint with a near-black so the strip
+    // reads as ruler chrome instead of a washed-out grey.
+    rulerBg: light ? 'rgba(255,255,255,0.50)' : 'rgba(18,18,20,0.55)',
+    rulerBgCorner: light ? 'rgba(255,255,255,0.60)' : 'rgba(18,18,20,0.70)',
     // Solid base painted under the blurred copy so the blur's faded
     // edges (kernel sampling beyond canvas bounds) compose on a clean
     // surface instead of mixing with the sharp original underneath.
@@ -370,18 +372,7 @@ export class ViewportRenderer {
         } else {
           this.dragging.lockAxis = null;
           this.axisGuide = null;
-          // Generative groups override edge-snap with grid-slot snap so
-          // every drop lands on a slot center. Skipping `applySnap` keeps
-          // the alignment guides off too — they'd be redundant on a grid.
-          if (group.generative) {
-            const slot = generativeNearestSlot(group.generative, nx, ny);
-            const ctr = generativeSlotCenter(group.generative, slot.col, slot.row);
-            nx = ctr.x;
-            ny = ctr.y;
-            this.snapGuides = [];
-          } else {
-            ({ x: nx, y: ny } = this.applySnap(layer.id, nx, ny));
-          }
+          ({ x: nx, y: ny } = this.applySnap(layer.id, nx, ny));
         }
         this.dragging.prevWorldX = world.x;
         this.dragging.prevWorldY = world.y;
@@ -634,13 +625,37 @@ export class ViewportRenderer {
       // hole-fill triangle. Visual thickness (`lineThickRatio`,
       // `handleSize`) is left alone: the bridge gets *narrower in shape*,
       // not *thinner in stroke*, as it fades to nothing.
-      const cprog = Math.max(0, Math.min(1, groupData?.connectionProgress ?? 1));
-      const conn: ConnectionParams = cprog >= 1 ? gs.connection : {
-        ...gs.connection,
-        vFactor: gs.connection.vFactor * cprog,
-        proximityWeight: (gs.connection.proximityWeight ?? 0.7) * cprog,
-        breakZoneFactor: gs.connection.breakZoneFactor * cprog,
-        holeFillThreshold: (gs.connection.holeFillThreshold ?? 0.85) * cprog,
+      const cprogDefault = Math.max(0, Math.min(1, groupData?.connectionProgress ?? 1));
+      const baseConn = gs.connection;
+      // Group-level conn (used by phases that operate on shared geometry —
+      // tangent merging, hole-fill thresholds — where a single shared
+      // value is the right semantics; per-pair scaling lives below in the
+      // pair-render phase).
+      const conn: ConnectionParams = cprogDefault >= 1 ? baseConn : {
+        ...baseConn,
+        vFactor: baseConn.vFactor * cprogDefault,
+        proximityWeight: (baseConn.proximityWeight ?? 0.7) * cprogDefault,
+        breakZoneFactor: baseConn.breakZoneFactor * cprogDefault,
+        holeFillThreshold: (baseConn.holeFillThreshold ?? 0.85) * cprogDefault,
+      };
+      // Per-pair conn: bridges with their own keyframe timeline override
+      // the group-level cprog, sampled at the current frame. Falls back
+      // to cprogDefault when the pair has no bridge timeline.
+      const scaleConn = (cp: number): ConnectionParams => cp >= 1 ? baseConn : {
+        ...baseConn,
+        vFactor: baseConn.vFactor * cp,
+        proximityWeight: (baseConn.proximityWeight ?? 0.7) * cp,
+        breakZoneFactor: baseConn.breakZoneFactor * cp,
+        holeFillThreshold: (baseConn.holeFillThreshold ?? 0.85) * cp,
+      };
+      const frameNow = currentFrame.value;
+      const cprogFor = (i: number, j: number): number => {
+        if (!groupData) return cprogDefault;
+        const idA = groupData.circles[i]?.id;
+        const idB = groupData.circles[j]?.id;
+        if (!idA || !idB) return cprogDefault;
+        const sampled = interpolateBridge(groupData.bridges?.[bridgePairKey(idA, idB)], frameNow);
+        return sampled !== null ? sampled : cprogDefault;
       };
       const originalColor = groupData?.color ?? '#e8e4de';
 
@@ -677,8 +692,45 @@ export class ViewportRenderer {
         ctx.clip();
       }
 
-      // Draw all circles as base
-      for (const c of circles) this.drawCircle(ctx, c, blobColor);
+      // Bridge-hover fade: when the user is hovering a bridge row in the
+      // sidebar, dim every circle that isn't one of the bridge's two
+      // endpoints (and likewise non-pair bridges/stubs). Reads the same
+      // pair indices below so phase-1 connector geometry can apply the
+      // same alpha rule.
+      const hb = hoveredBridge.value;
+      const hbIndices = new Set<number>();
+      if (hb && groupData && hb.groupId === groupData.id) {
+        const [hbA, hbB] = hb.pairKey.split('__');
+        const ia = groupData.circles.findIndex(c => c.id === hbA);
+        const ib = groupData.circles.findIndex(c => c.id === hbB);
+        if (ia >= 0) hbIndices.add(ia);
+        if (ib >= 0) hbIndices.add(ib);
+      }
+      const fadingForHover = hbIndices.size > 0;
+      const FADE_ALPHA = 0.2;
+      // Instead of fading muted items with globalAlpha (which makes
+      // overlapping muted shapes accumulate to visibly darker patches),
+      // paint them in a pre-mixed solid color that matches what blob
+      // would look like at FADE_ALPHA over the canvas bg. Solid +
+      // overlap = same color = no visible overlap soup.
+      const fadeBg = resolvedTheme.value === 'light' ? '#FAFAFA' : '#121214';
+      const mutedBlobColor = fadingForHover
+        ? lerpColor(blobColor, fadeBg, 1 - FADE_ALPHA)
+        : blobColor;
+      const colorFor = (mutedFlag: boolean) => mutedFlag ? mutedBlobColor : blobColor;
+
+      // Draw all circles as base — muted items use the pre-mixed
+      // mutedBlobColor instead of blobColor + alpha. Skipped entirely
+      // in "bridges only" mode so the connector geometry reads on its
+      // own (selection rings still render later, see drawSelectionRings).
+      const noCircles = hideCircles.value;
+      if (!noCircles) {
+        for (let ci = 0; ci < circles.length; ci++) {
+          const c = circles[ci];
+          const muted = fadingForHover && !hbIndices.has(ci);
+          this.drawCircle(ctx, c, colorFor(muted));
+        }
+      }
 
       // ── Phase 1: compute every pair's connector (bridge or stub pair) ──
       interface PairRender {
@@ -687,18 +739,27 @@ export class ViewportRenderer {
         stub1?: ConicalStubResult;
         stub2?: ConicalStubResult;
       }
+      // Treat anything below this as "fully off" — the bridge contributes
+      // no bulge, no stub, no hole-fill participation, no merge source.
+      // 1e-3 is well below visual contribution threshold yet large enough
+      // to absorb floating-point noise around an explicit-zero keyframe.
+      const CP_OFF = 1e-3;
+
       const renders: PairRender[] = pairs.map(([i, j]) => {
         const c1 = circles[i], c2 = circles[j];
         const d = dist(c1, c2);
+        const cp = cprogFor(i, j);
+        if (cp <= CP_OFF) return { kind: 'none' };
+        const pairConn = scaleConn(cp);
         const maxDist = maxConnectionDist(c1.r, c2.r);
-        const breakZone = (c1.r + c2.r) * conn.breakZoneFactor;
-        const mb = metaball(c1, c2, conn.vFactor, conn.handleSize, conn.lineThickRatio, conn.proximityWeight ?? 0.7);
+        const breakZone = (c1.r + c2.r) * pairConn.breakZoneFactor;
+        const mb = metaball(c1, c2, pairConn.vFactor, pairConn.handleSize, pairConn.lineThickRatio, pairConn.proximityWeight ?? 0.7);
         if (mb) return { kind: 'bridge', mb };
         if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
           const breakT = Math.max(0, Math.min(1, (d - maxDist) / breakZone));
           // First pass: let each cone compute its natural length.
-          let stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
-          let stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing);
+          let stub1 = conicalStub(c1, c2, breakT, pairConn.lineThickRatio, pairConn.vFactor, pairConn.breakReach, pairConn.breakEasePow, pairConn.breakEasing);
+          let stub2 = conicalStub(c2, c1, breakT, pairConn.lineThickRatio, pairConn.vFactor, pairConn.breakReach, pairConn.breakEasePow, pairConn.breakEasing);
           // Within-pair anti-intersection: if the two cones would overrun
           // each other along the c1↔c2 axis, cap them proportionally so
           // their tips meet at (or just short of) the shared midpoint
@@ -713,8 +774,8 @@ export class ViewportRenderer {
             const share = allowed / totalReach;
             const cap1 = stub1.coneLen * share;
             const cap2 = stub2.coneLen * share;
-            stub1 = conicalStub(c1, c2, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing, cap1);
-            stub2 = conicalStub(c2, c1, breakT, conn.lineThickRatio, conn.vFactor, conn.breakReach, conn.breakEasePow, conn.breakEasing, cap2);
+            stub1 = conicalStub(c1, c2, breakT, pairConn.lineThickRatio, pairConn.vFactor, pairConn.breakReach, pairConn.breakEasePow, pairConn.breakEasing, cap1);
+            stub2 = conicalStub(c2, c1, breakT, pairConn.lineThickRatio, pairConn.vFactor, pairConn.breakReach, pairConn.breakEasePow, pairConn.breakEasing, cap2);
           }
           return { kind: 'stub', stub1, stub2 };
         }
@@ -858,26 +919,40 @@ export class ViewportRenderer {
               );
             }
             ctx.closePath();
-            ctx.fillStyle = blobColor;
+            // If any of the three circles is muted, this hole bridges
+            // muted geometry — fill in the pre-mixed muted color so it
+            // composites flat with neighbouring muted bridges/circles.
+            const tripleMuted = fadingForHover
+              && (!hbIndices.has(i) || !hbIndices.has(j) || !hbIndices.has(k));
+            ctx.fillStyle = colorFor(tripleMuted);
             ctx.fill();
           }
         }
       }
 
       // ── Phase 3: draw using the (possibly merged) results ──
+      // Bridge-hover fade also applies to bridges/stubs: only the pair
+      // matching the hovered bridge keeps the live blob color; everything
+      // else gets the pre-mixed muted color so the inactive cluster
+      // composites as one flat shape (no overlap accumulation).
       for (let pi = 0; pi < renders.length; pi++) {
         const r = renders[pi];
         const [i, j] = pairs[pi];
         const c1 = circles[i], c2 = circles[j];
+        const muted = fadingForHover && !(hbIndices.has(i) && hbIndices.has(j));
+        const col = colorFor(muted);
 
         if (r.kind === 'bridge' && r.mb) {
-          this.drawBridgeOnly(ctx, c1, c2, r.mb, blobColor);
-          // Redraw circles with slight expansion to cover seams
-          this.drawCircle(ctx, { ...c1, r: c1.r + px }, blobColor);
-          this.drawCircle(ctx, { ...c2, r: c2.r + px }, blobColor);
+          this.drawBridgeOnly(ctx, c1, c2, r.mb, col);
+          // Redraw circles with slight expansion to cover seams. Skipped
+          // in "bridges only" mode — there's no circle fill to seam to.
+          if (!noCircles) {
+            this.drawCircle(ctx, { ...c1, r: c1.r + px }, col);
+            this.drawCircle(ctx, { ...c2, r: c2.r + px }, col);
+          }
         } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
-          this.drawConicalStub(ctx, c1, r.stub1, blobColor);
-          this.drawConicalStub(ctx, c2, r.stub2, blobColor);
+          this.drawConicalStub(ctx, c1, r.stub1, col);
+          this.drawConicalStub(ctx, c2, r.stub2, col);
         }
       }
 
