@@ -786,7 +786,7 @@ export class ViewportRenderer {
         }
       }
       if (sources.length > 1) {
-        mergeTangents(circles, sources, conn.mergeScale ?? 1, conn.mergeGap ?? 0, conn.mergeSibClamp ?? 0.5, conn.mergeSibClampEasing);
+        mergeTangents(circles, sources, conn.mergeScale ?? 1, conn.mergeGap ?? 0, conn.mergeSibClamp ?? 0.5);
       }
 
       // ── Phase 2a: handle non-crossing cap ──

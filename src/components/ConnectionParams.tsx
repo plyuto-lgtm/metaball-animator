@@ -73,18 +73,16 @@ export function ConnectionDropdownContent() {
     };
   };
 
-  const updateEasing = (key: 'breakEasing' | 'mergeSibClampEasing') => (easing: EasingConfig) => {
+  const updateBreakEasing = (easing: EasingConfig) => {
     const p = project.value;
     project.value = {
       ...p,
       groups: p.groups.map(g => ({
         ...g,
-        connection: { ...g.connection, [key]: easing },
+        connection: { ...g.connection, breakEasing: easing },
       })),
     };
   };
-  const updateBreakEasing = updateEasing('breakEasing');
-  const updateSibClampEasing = updateEasing('mergeSibClampEasing');
 
   // Wholesale revert to ship defaults — wipes every slider + the break
   // easing curve at once. Applied to every group (the dropdown edits
@@ -114,12 +112,9 @@ export function ConnectionDropdownContent() {
       c.breakZoneFactor !== d.breakZoneFactor ||
       c.breakReach !== d.breakReach
     ) return false;
-    const eqBezier = (a: EasingConfig | undefined, b: EasingConfig | undefined) => {
-      const ab = a?.bezier ?? [];
-      const bb = b?.bezier ?? [];
-      return ab.length === bb.length && ab.every((v, i) => v === bb[i]);
-    };
-    return eqBezier(c.breakEasing, d.breakEasing) && eqBezier(c.mergeSibClampEasing, d.mergeSibClampEasing);
+    const cb = c.breakEasing.bezier ?? [];
+    const db = d.breakEasing.bezier ?? [];
+    return cb.length === db.length && cb.every((v, i) => v === db[i]);
   })();
 
   const divider = <div style={{ height: '1px', background: 'var(--border)', margin: '4px 0' }} />;
@@ -152,13 +147,7 @@ export function ConnectionDropdownContent() {
           hint="Extra angular tolerance (radians) for triggering a tangent merge. 0 merges only when tangents geometrically overlap; higher values also merge when the uncovered arc is smaller than this, closing thin-bridge cracks." />
         <UISlider label="Sib Clamp" value={conn.mergeSibClamp ?? 0.5} min={0.1} max={1} step={0.01}
           onChange={v => update('mergeSibClamp', v)} fmt={v => v.toFixed(2)} defaultValue={DEFAULT_CONNECTION.mergeSibClamp}
-          easing={{
-            bezier: conn.mergeSibClampEasing?.bezier ?? DEFAULT_CONNECTION.mergeSibClampEasing.bezier ?? [0.4, 0, 0.6, 1],
-            defaultBezier: DEFAULT_CONNECTION.mergeSibClampEasing.bezier ?? [0.4, 0, 0.6, 1],
-            onChange: b => updateSibClampEasing({ type: 'custom', bezier: b }),
-            renderEditor: (b, oc) => <BezierEditor bezier={b} onChange={oc} />,
-          }}
-          hint="During a merge, limits the near handle length to this fraction of the distance to its sibling tangent on the same circle, preventing a bridge from self-intersecting. 1 = no clamp, 0.5 = balanced default. Click the curve icon to shape how abruptly the clamp engages." />
+          hint="During a merge, limits the near handle length to this fraction of the distance to its sibling tangent on the same circle, preventing a bridge from self-intersecting. 1 = no clamp, 0.5 = balanced default." />
         <UISlider label="Hole Fill" value={conn.holeFillThreshold ?? 0.85} min={0} max={3} step={0.05}
           onChange={v => update('holeFillThreshold', v)} fmt={v => v.toFixed(2)} defaultValue={DEFAULT_CONNECTION.holeFillThreshold}
           hint="Closes the enclosed triangular hole between three mutually-connected circles. Fills only when the triangle centroid lies within this fraction of each circle's radius outside its edge. 0 disables; higher allows larger holes." />
