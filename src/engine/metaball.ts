@@ -56,6 +56,10 @@ export function metaball(
    *  (effectiveV = v · thickRatio always). 1 = bridge collapses entirely
    *  when proximity → 0. Historic hardcoded value: 0.7. */
   proximityWeight: number = 0.7,
+  /** Exponent applied to the proximity term before the weight blend.
+   *  1 = linear (default), >1 collapses bridges late and sharply,
+   *  <1 holds bridges near full width across most of the range. */
+  proximityCurve: number = 1,
 ): MetaballResult | null {
   const HALF_PI = Math.PI / 2;
   const r1 = c1.r, r2 = c2.r;
@@ -82,7 +86,8 @@ export function metaball(
   // proximityWeight=0 disables proximity entirely (constant spread) while
   // proximityWeight=1 makes the bridge collapse fully as circles separate.
   const baseWeight = 1 - proximityWeight;
-  const effectiveV = v * thickRatio * (baseWeight + proximity * proximityWeight);
+  const shapedProximity = proximityCurve === 1 ? proximity : Math.pow(proximity, proximityCurve);
+  const effectiveV = v * thickRatio * (baseWeight + shapedProximity * proximityWeight);
 
   const angle1 = angleBtwn + u1 + (maxSpread - u1) * effectiveV;
   const angle2 = angleBtwn - u1 - (maxSpread - u1) * effectiveV;
@@ -335,6 +340,10 @@ export function mergeTangents(
    *  to span (prevents the two sides of one bridge from crossing after
    *  merge). 0.5 is a balanced default. */
   sibClamp = 0.5,
+  /** Easing applied to the linear blend → effective sib clamp ramp.
+   *  Lets the user shape how abruptly the clamp engages. Defaults to
+   *  identity (linear) when not provided. */
+  sibClampEasing?: EasingConfig,
 ): void {
   const HALF_PI = Math.PI / 2;
   const TWO_PI = Math.PI * 2;
@@ -388,11 +397,20 @@ export function mergeTangents(
       if (tangentGap > extraGap) continue;
 
       // Smooth merge: fade the rescale in over a transition band instead
-      // of snapping on/off at the threshold. This keeps animation
-      // continuous as tangents drift into / out of overlap.
-      const TRANSITION = 0.2; // radians
-      const blend = Math.min(1, (extraGap - tangentGap) / Math.max(TRANSITION, 1e-6));
-      if (blend <= 0) continue;
+      // of snapping on/off at the threshold. The band grows with the
+      // user's mergeGap tolerance so the easing has room to shape a wide
+      // range of static configs — with a fixed-width band, dense hubs
+      // sit at `blend = 1` and any easing curve looks identical.
+      const TRANSITION = Math.max(0.2, extraGap);
+      const rawBlend = Math.min(1, (extraGap - tangentGap) / Math.max(TRANSITION, 1e-6));
+      if (rawBlend <= 0) continue;
+      // Optional easing reshapes the entire merge ramp — affects angle
+      // blend toward the midpoint, handle chord rescale, AND the sib
+      // clamp engagement. Without that, the easing only retunes the clamp
+      // ratio inside an already-narrow transition band, making its effect
+      // hard to feel. With the eased blend driving everything, the curve
+      // visibly shapes how the bridge collapses into a merge.
+      const blend = sibClampEasing ? evaluateEasing(sibClampEasing, rawBlend) : rawBlend;
 
       // Midpoint angle — the fully-merged target
       const a1 = norm(mAng), a2 = norm(nAng);
@@ -401,7 +419,7 @@ export function mergeTangents(
       if (delta >  Math.PI) delta -= TWO_PI;
       const mid = norm(a1 + delta / 2);
 
-      // Effective clamp fades from 1 (no clamp) → sibClamp as blend ramps up
+      // Effective clamp fades from 1 (no clamp) → sibClamp as blend ramps up.
       const effSibClamp = 1 - (1 - sibClamp) * blend;
 
       const rescale = (source: MergeSource, slot: MergeSlot, oldAng: number) => {

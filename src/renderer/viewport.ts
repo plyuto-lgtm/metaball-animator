@@ -12,7 +12,7 @@ import {
   selectedGroupId, selectedLayerId, selectedSegmentIdx, setKeyframeAtCurrentFrame,
   setKeyframesAtCurrentFrameBatch,
   cameraZoom, zoomCommand, relationPreviewCircleId, relationHoveredTargetId,
-  clearMultiSelection, clipToCanvas, hideCircles,
+  clearMultiSelection, clipToCanvas,
   selectedMultiLayers, toggleMultiLayer, effectiveMultiLayers,
   hoveredBridge, selectedBridge, selectedBridgeSegmentIdx,
 } from '../model/store';
@@ -677,7 +677,6 @@ export class ViewportRenderer {
         const inactiveMute = light ? '#eeece6' : '#1a1a1e';
         blobColor = lerpColor(originalColor, isActiveGroup ? activeMute : inactiveMute, rpt);
       }
-      const px = 0.75 / this.cam.zoom;
       const pairs = groupData ? getCirclePairsFromRelations(groupData.circles) : [];
 
       // ── Optional canvas clip ──
@@ -722,18 +721,6 @@ export class ViewportRenderer {
         : blobColor;
       const colorFor = (mutedFlag: boolean) => mutedFlag ? mutedBlobColor : blobColor;
 
-      // Draw all circles as base — muted items use the pre-mixed
-      // mutedBlobColor instead of blobColor + alpha. Skipped entirely
-      // in "bridges only" mode so the connector geometry reads on its
-      // own (selection rings still render later, see drawSelectionRings).
-      const noCircles = hideCircles.value;
-      if (!noCircles) {
-        for (let ci = 0; ci < circles.length; ci++) {
-          const c = circles[ci];
-          const muted = fadingForHover && !hbIndices.has(ci);
-          this.drawCircle(ctx, c, colorFor(muted));
-        }
-      }
 
       // ── Phase 1: compute every pair's connector (bridge or stub pair) ──
       interface PairRender {
@@ -756,7 +743,7 @@ export class ViewportRenderer {
         const pairConn = scaleConn(cp);
         const maxDist = maxConnectionDist(c1.r, c2.r);
         const breakZone = (c1.r + c2.r) * pairConn.breakZoneFactor;
-        const mb = metaball(c1, c2, pairConn.vFactor, pairConn.handleSize, pairConn.lineThickRatio, pairConn.proximityWeight ?? 0.7);
+        const mb = metaball(c1, c2, pairConn.vFactor, pairConn.handleSize, pairConn.lineThickRatio, pairConn.proximityWeight ?? 0.7, pairConn.proximityCurve ?? 1);
         if (mb) return { kind: 'bridge', mb };
         if (d <= maxDist + breakZone && d > Math.abs(c1.r - c2.r)) {
           const breakT = Math.max(0, Math.min(1, (d - maxDist) / breakZone));
@@ -799,7 +786,7 @@ export class ViewportRenderer {
         }
       }
       if (sources.length > 1) {
-        mergeTangents(circles, sources, conn.mergeScale ?? 1, conn.mergeGap ?? 0, conn.mergeSibClamp ?? 0.5);
+        mergeTangents(circles, sources, conn.mergeScale ?? 1, conn.mergeGap ?? 0, conn.mergeSibClamp ?? 0.5, conn.mergeSibClampEasing);
       }
 
       // ── Phase 2a: handle non-crossing cap ──
@@ -933,6 +920,32 @@ export class ViewportRenderer {
         }
       }
 
+      // ── Phase 2.5: draw circles as "disk minus minor caps" ──
+      // Each bridge/stub attaches at two points on the circle; the arc
+      // BETWEEN them on the partner-facing side is filled by the connector.
+      // The cap to subtract is the arc containing the direction toward the
+      // partner — vector-driven, not angle-magnitude driven, so wide
+      // attachments (sweep > π) still cut the correct side.
+      type Cap = { p1: Point; p2: Point; toward: Point };
+      const circleCaps: Cap[][] = circles.map(() => []);
+      for (let pi = 0; pi < renders.length; pi++) {
+        const r = renders[pi];
+        const [i, j] = pairs[pi];
+        const c1 = circles[i], c2 = circles[j];
+        if (r.kind === 'bridge' && r.mb) {
+          circleCaps[i].push({ p1: r.mb.p1, p2: r.mb.p2, toward: c2 });
+          circleCaps[j].push({ p1: r.mb.p3, p2: r.mb.p4, toward: c1 });
+        } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
+          circleCaps[i].push({ p1: r.stub1.p1, p2: r.stub1.p2, toward: c2 });
+          circleCaps[j].push({ p1: r.stub2.p1, p2: r.stub2.p2, toward: c1 });
+        }
+      }
+      for (let ci = 0; ci < circles.length; ci++) {
+        const c = circles[ci];
+        const muted = fadingForHover && !hbIndices.has(ci);
+        this.drawCircleWithCaps(ctx, c, circleCaps[ci], colorFor(muted));
+      }
+
       // ── Phase 3: draw using the (possibly merged) results ──
       // Bridge-hover fade also applies to bridges/stubs: only the pair
       // matching the hovered bridge keeps the live blob color; everything
@@ -947,12 +960,6 @@ export class ViewportRenderer {
 
         if (r.kind === 'bridge' && r.mb) {
           this.drawBridgeOnly(ctx, c1, c2, r.mb, col);
-          // Redraw circles with slight expansion to cover seams. Skipped
-          // in "bridges only" mode — there's no circle fill to seam to.
-          if (!noCircles) {
-            this.drawCircle(ctx, { ...c1, r: c1.r + px }, col);
-            this.drawCircle(ctx, { ...c2, r: c2.r + px }, col);
-          }
         } else if (r.kind === 'stub' && r.stub1 && r.stub2) {
           this.drawConicalStub(ctx, c1, r.stub1, col);
           this.drawConicalStub(ctx, c2, r.stub2, col);
@@ -1447,14 +1454,47 @@ export class ViewportRenderer {
     ctx.fill();
   }
 
-  /** Draw only the bezier bridge (no circle arcs) — seam-free when circles are drawn on top */
+  /** Fill the disk minus a minor cap for each `(p1, p2)` attachment pair.
+   *  Each cap is added as a closed subpath (partner-facing arc + chord),
+   *  and the disk is filled with even-odd so the caps subtract cleanly.
+   *  Cap chords align with the connector path's chord on the same side, so
+   *  circle and connector tile along the shared edge with no seam. The arc
+   *  side is chosen by the direction toward the partner (`toward`), so a
+   *  wide attachment (sweep > π) still cuts the correct lens. */
+  private drawCircleWithCaps(
+    ctx: CanvasRenderingContext2D, c: Circle,
+    caps: { p1: Point; p2: Point; toward: Point }[], color: string
+  ): void {
+    const TWO_PI = Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(c.x + c.r, c.y);
+    ctx.arc(c.x, c.y, c.r, 0, TWO_PI);
+    for (const { p1, p2, toward } of caps) {
+      const a1 = Math.atan2(p1.y - c.y, p1.x - c.x);
+      const a2 = Math.atan2(p2.y - c.y, p2.x - c.x);
+      const aMid = Math.atan2(toward.y - c.y, toward.x - c.x);
+      const sweepFwd = (a2 - a1 + TWO_PI) % TWO_PI;
+      const offMid   = (aMid - a1 + TWO_PI) % TWO_PI;
+      const forwardContainsMid = offMid < sweepFwd;
+      const anticlockwise = !forwardContainsMid;
+      ctx.moveTo(p1.x, p1.y);
+      ctx.arc(c.x, c.y, c.r, a1, a2, anticlockwise);
+      ctx.closePath();
+    }
+    ctx.fillStyle = color;
+    ctx.fill('evenodd');
+  }
+
+  /** Draw only the bezier bridge — straight chords on the circle sides
+   *  (p3→p4 inside c2, p2→p1 inside c1). The disks are not drawn, so the
+   *  visible result is just the connector geometry between attachment
+   *  points. Matches the prior "Bridges only" mode. */
   private drawBridgeOnly(
     ctx: CanvasRenderingContext2D, c1: Circle, c2: Circle,
     mb: MetaballResult, color: string
   ): void {
+    void c1; void c2;
     const { p1, p2, p3, p4, h1, h2, h3, h4 } = mb;
-    // Simple quad: p1 → p3 → p4 → p2, with straight edges on the circle sides
-    // The straight edges (p3→p4, p2→p1) are inside the circles, so circles cover them
     ctx.beginPath();
     ctx.moveTo(p1.x, p1.y);
     ctx.bezierCurveTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y);

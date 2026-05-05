@@ -321,12 +321,6 @@ export const snapToPixel = signal(true);
  *  hidden on-screen the same way it would be in the final output. */
 export const clipToCanvas = signal(true);
 
-/** When on, the viewport skips circle fills and renders bridges/stubs
- *  only — useful for inspecting the connection geometry without the
- *  circle silhouettes drawn on top. Selection rings and debug overlays
- *  still draw at the circles' positions so they remain interactable. */
-export const hideCircles = signal(false);
-
 /** User-intent set of collapsed group IDs. UI-only — not persisted in
  *  the project file. The *displayed* state is intent AND-NOT selection:
  *  selecting a group forces it visually open while preserving the user's

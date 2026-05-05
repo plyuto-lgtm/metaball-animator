@@ -1,4 +1,5 @@
 import { useRef, useState, useMemo } from 'preact/hooks';
+import type { JSX } from 'preact';
 import { NavArrowDown } from 'iconoir-react';
 import { HexColorPicker } from 'react-colorful';
 
@@ -333,7 +334,7 @@ export function HintIcon({ text }: { text: string }) {
   );
 }
 
-export function UISlider({ label, value, min, max, step, onChange, fmt, hint }: {
+export function UISlider({ label, value, min, max, step, onChange, fmt, hint, defaultValue, easing }: {
   label: string;
   value: number;
   min: number;
@@ -342,9 +343,29 @@ export function UISlider({ label, value, min, max, step, onChange, fmt, hint }: 
   onChange: (v: number) => void;
   fmt: (v: number) => string;
   hint?: string;
+  /** When set, the value text turns blue if `value` differs from this —
+   *  a quick visual cue that the slider has been changed from its default. */
+  defaultValue?: number;
+  /** Optional easing-curve attached to this slider. Renders a graph icon
+   *  between value and hint that toggles a popover BezierEditor. The icon
+   *  goes blue when the curve differs from `defaultBezier`. */
+  easing?: {
+    bezier: number[];
+    defaultBezier: number[];
+    onChange: (bezier: number[]) => void;
+    /** Lazily-rendered editor — keeps this component independent of
+     *  BezierEditor's import path. */
+    renderEditor: (bezier: number[], onChange: (b: number[]) => void) => JSX.Element;
+  };
 }) {
+  const edited = defaultValue !== undefined && fmt(value) !== fmt(defaultValue);
+  const [easingOpen, setEasingOpen] = useState(false);
+  const easingEdited = easing
+    ? easing.bezier.length !== easing.defaultBezier.length
+      || easing.bezier.some((v, i) => v !== easing.defaultBezier[i])
+    : false;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', position: 'relative' }}>
       <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.3px' }}>
         {label}
       </span>
@@ -362,12 +383,52 @@ export function UISlider({ label, value, min, max, step, onChange, fmt, hint }: 
           width: '38px', height: '20px', fontSize: 'var(--fs-sm)',
           fontVariantNumeric: 'tabular-nums', textAlign: 'right',
           padding: '0 4px', flexShrink: 0,
+          color: edited ? 'var(--edited)' : undefined,
         }}
         onChange={(e) => {
           const v = parseFloat((e.target as HTMLInputElement).value);
           if (!isNaN(v)) onChange(Math.max(min, Math.min(max, v)));
         }}
       />
+      {easing && (
+        <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+          <button
+            onClick={() => setEasingOpen(o => !o)}
+            title="Easing curve"
+            className="easing-icon-btn"
+            style={{
+              width: 18, height: 18, padding: 0, display: 'inline-flex',
+              alignItems: 'center', justifyContent: 'center',
+              border: '1px solid var(--text-dim)', borderRadius: 3,
+              background: 'transparent',
+              color: easingEdited ? 'var(--edited)' : 'var(--text-dim)',
+              cursor: 'pointer', lineHeight: 1,
+              transition: 'transform 120ms var(--ease-out), color 160ms ease',
+            }}
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+              <path d="M1 11 C 4 11, 4 1, 11 1" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+            </svg>
+          </button>
+          {easingOpen && (
+            <span
+              className="easing-popover"
+              style={{
+                position: 'absolute', top: 'calc(100% + 8px)', right: 0,
+                width: 220, padding: '10px',
+                background: 'var(--bg-panel-glass)',
+                backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
+                border: '0.5px solid var(--outline-panel)', borderRadius: 6,
+                boxShadow: 'var(--shadow-popover)', zIndex: 1000,
+                transformOrigin: 'top right',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {easing.renderEditor(easing.bezier, easing.onChange)}
+            </span>
+          )}
+        </span>
+      )}
       {hint && <HintIcon text={hint} />}
     </div>
   );

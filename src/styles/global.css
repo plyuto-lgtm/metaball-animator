@@ -67,6 +67,10 @@
   --danger-dim: rgba(224,85,85,0.08);
   --danger-border: rgba(224,85,85,0.3);
 
+  /* Edited indicator — slider value text turns this color when the
+     current value differs from the parameter's default. */
+  --edited: #5b9dff;
+
   /* ── Motion tokens ──
      Custom curves rather than the built-in `ease` keywords because the
      stock CSS easings feel weak on UI — they lack the punch that makes
@@ -137,6 +141,64 @@
   --danger: #ef4444;
   --danger-dim: rgba(239,68,68,0.12);
   --danger-border: rgba(239,68,68,0.40);
+
+  --edited: #2563eb;
+}
+
+/* Press feedback on the slider's easing graph icon — small, snappy,
+   gives the button real feedback without distracting from the slider. */
+.easing-icon-btn:active {
+  transform: scale(0.92);
+}
+
+/* Collapsible settings group — `grid-template-rows: 0fr → 1fr` is the
+   modern way to animate "auto" height without measuring. The inner
+   wrapper clips overflow so the contents reveal/hide cleanly, and a
+   coupled opacity fade keeps short transitions feeling smooth (a hard
+   visibility flip at the end is jarring). */
+.settings-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  /* `minmax(0, 1fr)` instead of `1fr` for columns so grid items respect
+     the parent's width — without it, intrinsic min-content sizes (like
+     a flex row with a long label + slider) blow past the container. */
+  grid-template-columns: minmax(0, 1fr);
+  transition: grid-template-rows 200ms var(--ease-out), opacity 160ms var(--ease-out);
+  opacity: 1;
+}
+.settings-collapse[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+/* `overflow-x: clip` keeps slider rows from extending past the panel
+   width while `overflow-y` toggles between clip (during the height
+   transition / collapsed state) and visible (when settled, so the
+   easing-curve popover can drop below the slider row). The clip+visible
+   pairing only works with `clip`, not `hidden` — `hidden` on either
+   axis forces the other to `auto`, blocking the popover. */
+.settings-collapse-inner {
+  overflow-x: clip;
+  overflow-y: clip;
+  min-height: 0;
+}
+.settings-collapse-inner[data-overflow-open="true"] {
+  overflow-y: visible;
+}
+
+/* Easing popover enter — scales from the trigger (top-right) with a
+   brief opacity fade. @starting-style is the modern way to animate
+   element insertion without coordinating React mount state. */
+.easing-popover {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+@starting-style {
+  .easing-popover {
+    opacity: 0;
+    transform: scale(0.95);
+  }
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }

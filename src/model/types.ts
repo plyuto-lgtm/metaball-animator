@@ -69,6 +69,12 @@ export interface ConnectionParams {
    *  to span after merging (prevents a bridge from self-intersecting).
    *  0.5 = balanced default. */
   mergeSibClamp: number;
+  /** Easing curve applied to the sib-clamp ramp as adjacent tangents
+   *  come into the merge transition band. Lets the user shape how
+   *  abruptly the clamp engages — linear fades feel rubbery on fast
+   *  motion; an ease-in curve holds the bridge open longer before
+   *  pulling the handle in. */
+  mergeSibClampEasing: EasingConfig;
   /** Hole-fill threshold: fill the enclosed triangular hole between three
    *  mutually connected circles only when the centroid lies within this
    *  fraction of each circle's radius outside its edge. 0 = centroid
@@ -82,6 +88,13 @@ export interface ConnectionParams {
    *  proximity (bridge thins out fast as circles drift apart). The
    *  hardcoded value used to be 0.7. */
   proximityWeight: number;
+  /** Exponent applied to the proximity term before the weight blend. 1 =
+   *  linear (default). >1 makes the bridge collapse faster as circles
+   *  separate (full width holds briefly, then drops sharply). <1 keeps
+   *  the bridge near full width across most of the range and only thins
+   *  near maximum reach. Pairs with `proximityWeight` for finer tuning of
+   *  how a neighbour's distance shapes the connector. */
+  proximityCurve: number;
 }
 
 export interface MetaballGroup {
@@ -181,11 +194,13 @@ export const DEFAULT_CONNECTION: ConnectionParams = {
   breakEasePow: 5,
   breakEasing: { type: 'custom', bezier: [0.05, 0.5, 0, 1] },
   mode: 'chain',
-  mergeScale: 1,
-  mergeGap: 0.6,
-  mergeSibClamp: 0.5,
+  mergeScale: 0.8,
+  mergeGap: 0.5,
+  mergeSibClamp: 0.4,
+  mergeSibClampEasing: { type: 'custom', bezier: [0.4, 0, 0.6, 1] },
   holeFillThreshold: 0.85,
   proximityWeight: 0.7,
+  proximityCurve: 0.8,
 };
 
 export const DEFAULT_EASING: EasingConfig = { type: 'ease-in-out' };
