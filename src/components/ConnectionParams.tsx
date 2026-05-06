@@ -161,8 +161,8 @@ export function ConnectionDropdownContent() {
           easing={{
             bezier: conn.breakEasing.bezier ?? DEFAULT_CONNECTION.breakEasing.bezier ?? [0.05, 0.5, 0, 1],
             defaultBezier: DEFAULT_CONNECTION.breakEasing.bezier ?? [0.05, 0.5, 0, 1],
-            onChange: b => updateBreakEasing({ type: 'custom', bezier: b }),
-            renderEditor: (b, oc) => <BezierEditor bezier={b} onChange={oc} />,
+            onChange: b => updateBreakEasing({ type: 'custom', bezier: b as [number, number, number, number] }),
+            renderEditor: (b, oc) => <BezierEditor bezier={b as [number, number, number, number]} onChange={oc as (b: [number, number, number, number]) => void} />,
           }}
           hint="Distance (as multiple of combined radii) beyond the bridge's max distance at which conical stubs fade out. Larger = stubs persist further as circles separate. Click the curve icon to shape the fade." />
         <UISlider label="Reach" value={conn.breakReach} min={0.1} max={1.5} step={0.05}

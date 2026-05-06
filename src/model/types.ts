@@ -10,13 +10,36 @@ export interface EasingConfig {
 
 // ─── Keyframes ───
 
+/** @deprecated Combined keyframe — kept only so legacy v2 project JSONs
+ *  can round-trip through the migration helper. New code MUST use the
+ *  channel-specific types below. */
 export interface Keyframe {
   frame: number;
   x: number;
   y: number;
   radius: number;
+  easing: EasingConfig;
+}
+
+/** A single position-channel keyframe — animates x and y. */
+export interface PositionKeyframe {
+  frame: number;
+  x: number;
+  y: number;
   easing: EasingConfig; // easing OUT of this keyframe (toward next)
 }
+
+/** A single size-channel keyframe — animates the radius. */
+export interface SizeKeyframe {
+  frame: number;
+  radius: number;
+  easing: EasingConfig; // easing OUT of this keyframe (toward next)
+}
+
+/** Discriminator for selection / drag state — which timeline row owns a
+ *  given keyframe. Bridges remain their own channel ('bridge') keyed by
+ *  pairKey; circle keyframes split between 'pos' and 'size'. */
+export type Channel = 'pos' | 'size';
 
 /** Per-bridge progress keyframe. Bridges connect a pair of circles inside
  *  a group; their 0–1 progress is independently animatable so a connection
@@ -36,10 +59,81 @@ export interface CircleRelation {
 export interface CircleLayer {
   id: string;
   name: string;
-  keyframes: Keyframe[];
+  posKeyframes: PositionKeyframe[];
+  sizeKeyframes: SizeKeyframe[];
   visible: boolean;
   locked: boolean;
   relation: CircleRelation;
+}
+
+/** Split a legacy combined-keyframe array into the two channel arrays.
+ *  Each old `Keyframe` produces one entry in each new array at the same
+ *  frame with the same easing — visual behaviour is preserved exactly. */
+export function splitLegacyKeyframes(legacy: Keyframe[]): {
+  posKeyframes: PositionKeyframe[];
+  sizeKeyframes: SizeKeyframe[];
+} {
+  return {
+    posKeyframes: legacy.map(k => ({ frame: k.frame, x: k.x, y: k.y, easing: k.easing })),
+    sizeKeyframes: legacy.map(k => ({ frame: k.frame, radius: k.radius, easing: k.easing })),
+  };
+}
+
+/** Migrate any legacy CircleLayer (with `keyframes`) to the new shape.
+ *  Idempotent — already-migrated layers pass through. */
+export function migrateCircleLayer(raw: any): CircleLayer {
+  if (raw.posKeyframes && raw.sizeKeyframes) {
+    const { keyframes: _drop, ...rest } = raw;
+    return rest as CircleLayer;
+  }
+  const legacy: Keyframe[] = Array.isArray(raw.keyframes) ? raw.keyframes : [];
+  const { posKeyframes, sizeKeyframes } = splitLegacyKeyframes(legacy);
+  const { keyframes: _drop, ...rest } = raw;
+  return { ...rest, posKeyframes, sizeKeyframes } as CircleLayer;
+}
+
+/** Convert legacy Keyframe[] into the split form. Used when a callsite
+ *  still constructs combined keyframes (e.g. demo project seed) and we
+ *  want to attach them to a CircleLayer in the new shape without
+ *  rewriting every literal. */
+export function fromLegacyKeyframes(kfs: Keyframe[]): Pick<CircleLayer, 'posKeyframes' | 'sizeKeyframes'> {
+  return splitLegacyKeyframes(kfs);
+}
+
+/** Re-zip the two channel arrays into the legacy combined shape. Used by
+ *  code paths that haven't been split into per-channel logic yet (timeline
+ *  hit-testing, multi-select, segment easing). One legacy Keyframe is
+ *  produced per *unique* frame across both channels — fields default to
+ *  the layer's sampled value when one channel doesn't have a kf at that
+ *  frame, so callers don't need to special-case sparse channels. */
+export function zipChannelsToLegacy(
+  layer: Pick<CircleLayer, 'posKeyframes' | 'sizeKeyframes'>,
+): Keyframe[] {
+  const frames = new Set<number>();
+  for (const k of layer.posKeyframes) frames.add(k.frame);
+  for (const k of layer.sizeKeyframes) frames.add(k.frame);
+  const sorted = [...frames].sort((a, b) => a - b);
+  return sorted.map(f => {
+    const p = layer.posKeyframes.find(k => k.frame === f);
+    const s = layer.sizeKeyframes.find(k => k.frame === f);
+    return {
+      frame: f,
+      x: p?.x ?? 0,
+      y: p?.y ?? 0,
+      radius: s?.radius ?? 50,
+      easing: p?.easing ?? s?.easing ?? { type: 'ease-in-out' as const },
+    };
+  });
+}
+
+/** Replace BOTH channel arrays from a legacy Keyframe[] write. Preserves
+ *  current behaviour for store actions that haven't been split per-channel
+ *  yet — both channels stay in lockstep at the same frames. */
+export function applyLegacyKeyframes(
+  layer: CircleLayer,
+  kfs: Keyframe[],
+): CircleLayer {
+  return { ...layer, ...splitLegacyKeyframes(kfs) };
 }
 
 export type ConnectionMode = 'chain' | 'all';

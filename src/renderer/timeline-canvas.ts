@@ -7,7 +7,7 @@ import {
   selectedBridgeSegmentIdx, moveBridgeKeyframe, mergeBridgeKeyframeAt,
   selectedMultiBridgeKeyframes, selectedMultiBridgeSegments, bridgeKfKey, bridgeSegKey, parseBridgeKey,
 } from '../model/store';
-import { bridgePairKey } from '../model/types';
+import { bridgePairKey, zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 
 /** Empty list when a group is collapsed in the UI — keeps the timeline's
  *  track layout in sync with the sidebar so rows stay aligned. The
@@ -407,11 +407,11 @@ export class TimelineCanvasRenderer {
             for (const t of layerTargets) {
               let wallLeft = 0;
               for (let j = t.kfIdx - 1; j >= 0; j--) {
-                if (!selIdxSet.has(j)) { wallLeft = layer.keyframes[j].frame; break; }
+                if (!selIdxSet.has(j)) { wallLeft = zipChannelsToLegacy(layer)[j].frame; break; }
               }
               let wallRight = duration - 1;
-              for (let j = t.kfIdx + 1; j < layer.keyframes.length; j++) {
-                if (!selIdxSet.has(j)) { wallRight = layer.keyframes[j].frame; break; }
+              for (let j = t.kfIdx + 1; j < zipChannelsToLegacy(layer).length; j++) {
+                if (!selIdxSet.has(j)) { wallRight = zipChannelsToLegacy(layer)[j].frame; break; }
               }
               const lo = wallLeft - t.origFrame;
               const hi = wallRight - t.origFrame;
@@ -479,17 +479,17 @@ export class TimelineCanvasRenderer {
       const layer = group?.circles.find(c => c.id === segHit.layerId);
       if (layer) {
         pushSnapshot();
-        const kf = layer.keyframes[segHit.segmentIdx];
-        const nextKf = layer.keyframes[segHit.segmentIdx + 1];
+        const kf = zipChannelsToLegacy(layer)[segHit.segmentIdx];
+        const nextKf = zipChannelsToLegacy(layer)[segHit.segmentIdx + 1];
         // Find walls: nearest keyframes outside the segment
         let wallLeft = 0;
         for (let i = segHit.segmentIdx - 1; i >= 0; i--) {
-          wallLeft = layer.keyframes[i].frame;
+          wallLeft = zipChannelsToLegacy(layer)[i].frame;
           break;
         }
         let wallRight = project.value.duration - 1;
-        for (let i = segHit.segmentIdx + 2; i < layer.keyframes.length; i++) {
-          wallRight = layer.keyframes[i].frame;
+        for (let i = segHit.segmentIdx + 2; i < zipChannelsToLegacy(layer).length; i++) {
+          wallRight = zipChannelsToLegacy(layer)[i].frame;
           break;
         }
         this.mode = 'drag-seg';
@@ -527,12 +527,12 @@ export class TimelineCanvasRenderer {
       if (!layer) return;
       let wallLeft = 0;
       for (let i = kfHit.kfIdx - 1; i >= 0; i--) {
-        wallLeft = layer.keyframes[i].frame;
+        wallLeft = zipChannelsToLegacy(layer)[i].frame;
         break;
       }
       let wallRight = project.value.duration - 1;
-      for (let i = kfHit.kfIdx + 1; i < layer.keyframes.length; i++) {
-        wallRight = layer.keyframes[i].frame;
+      for (let i = kfHit.kfIdx + 1; i < zipChannelsToLegacy(layer).length; i++) {
+        wallRight = zipChannelsToLegacy(layer)[i].frame;
         break;
       }
 
@@ -601,7 +601,7 @@ export class TimelineCanvasRenderer {
     for (const g of project.value.groups) {
       const layer = g.circles.find(c => c.id === lid);
       if (!layer) continue;
-      const idx = layer.keyframes.findIndex(k => k.frame === frame);
+      const idx = zipChannelsToLegacy(layer).findIndex(k => k.frame === frame);
       if (idx >= 0) {
         const s = new Set<string>();
         s.add(kfKey(lid, idx));
@@ -639,7 +639,7 @@ export class TimelineCanvasRenderer {
         if (!s) continue;
         const list: { kfIdx: number; origFrame: number }[] = [];
         for (const kfIdx of s) {
-          const kf = layer.keyframes[kfIdx];
+          const kf = zipChannelsToLegacy(layer)[kfIdx];
           if (kf) list.push({ kfIdx, origFrame: kf.frame });
         }
         if (list.length) layers.set(layer.id, list);
@@ -814,10 +814,10 @@ export class TimelineCanvasRenderer {
             // No sort needed — walls guarantee the dragged keyframe stays
             // between its neighbors, so relative order is preserved and
             // drag.kfIdx remains valid throughout the drag.
-            const kfs = l.keyframes.map((k, i) =>
+            const kfs = zipChannelsToLegacy(l).map((k, i) =>
               i === drag.kfIdx ? { ...k, frame: clampedFrame } : k
             );
-            return { ...l, keyframes: kfs };
+            return { ...l, ...splitLegacyKeyframes(kfs) };
           };
           return { ...g, circles: g.circles.map(c => patchLayer(c)) };
         }),
@@ -851,7 +851,7 @@ export class TimelineCanvasRenderer {
 
     const layer = group.circles.find(c => c.id === drag.layerId);
     if (!layer) return;
-    const currentKf = layer.keyframes[drag.kfIdx];
+    const currentKf = zipChannelsToLegacy(layer)[drag.kfIdx];
     if (!currentKf) return;
     const currentFrame = currentKf.frame;
 
@@ -869,13 +869,13 @@ export class TimelineCanvasRenderer {
           ...g,
           circles: g.circles.map(l => {
             if (l.id !== drag.layerId) return l;
-            const kfs = l.keyframes.filter((k, i) => {
+            const kfs = zipChannelsToLegacy(l).filter((k, i) => {
               // Drop the neighbor-at-wall that was overridden by the dragged keyframe
               if (onLeftWall && i !== drag.kfIdx && k.frame === drag.wallLeft) return false;
               if (onRightWall && i !== drag.kfIdx && k.frame === drag.wallRight) return false;
               return true;
             });
-            return { ...l, keyframes: kfs };
+            return { ...l, ...splitLegacyKeyframes(kfs) };
           }),
         };
       }),
@@ -925,10 +925,10 @@ export class TimelineCanvasRenderer {
             ...g,
             circles: g.circles.map(l => {
               if (l.id !== seg.layerId) return l;
-              const kfs = [...l.keyframes];
+              const kfs = [...zipChannelsToLegacy(l)];
               kfs[seg.segIdx] = { ...kfs[seg.segIdx], frame: newStart };
               kfs[seg.segIdx + 1] = { ...kfs[seg.segIdx + 1], frame: newEnd };
-              return { ...l, keyframes: kfs };
+              return { ...l, ...splitLegacyKeyframes(kfs) };
             }),
           };
         }),
@@ -974,13 +974,13 @@ export class TimelineCanvasRenderer {
           ...g,
           circles: g.circles.map(l => {
             if (l.id !== seg.layerId) return l;
-            const kfs = l.keyframes.filter((k, i) => {
+            const kfs = zipChannelsToLegacy(l).filter((k, i) => {
               // Remove the wall keyframe that was overridden (not part of the segment)
               if (startOnWall && i !== seg.segIdx && k.frame === seg.wallLeft) return false;
               if (endOnWall && i !== seg.segIdx + 1 && k.frame === seg.wallRight) return false;
               return true;
             });
-            return { ...l, keyframes: kfs };
+            return { ...l, ...splitLegacyKeyframes(kfs) };
           }),
         };
       }),
@@ -1030,11 +1030,11 @@ export class TimelineCanvasRenderer {
             const targets = m.targets.get(l.id);
             if (!targets) return l;
             const byIdx = new Map(targets.map(t => [t.kfIdx, t.origFrame]));
-            const kfs = l.keyframes.map((k, i) => {
+            const kfs = zipChannelsToLegacy(l).map((k, i) => {
               const orig = byIdx.get(i);
               return orig === undefined ? k : { ...k, frame: orig + delta };
             });
-            return { ...l, keyframes: kfs };
+            return { ...l, ...splitLegacyKeyframes(kfs) };
           }),
         };
       }),
@@ -1111,12 +1111,12 @@ export class TimelineCanvasRenderer {
             if (!selFrames || !selIdx) return l;
             // Keep every selected keyframe; drop any unselected keyframe that
             // now sits on the same frame as a selected one (drag-n-stop-n-merge).
-            const kept = l.keyframes.filter((k, i) => {
+            const kept = zipChannelsToLegacy(l).filter((k, i) => {
               if (selIdx.has(i)) return true;
               return !selFrames.has(k.frame);
             });
             kept.sort((a, b) => a.frame - b.frame);
-            return { ...l, keyframes: kept };
+            return { ...l, ...splitLegacyKeyframes(kept) };
           }),
         };
       }),
@@ -1129,7 +1129,7 @@ export class TimelineCanvasRenderer {
       for (const layer of group.circles) {
         const selFrames = selectedFramesByLayer.get(layer.id);
         if (!selFrames) continue;
-        layer.keyframes.forEach((k, i) => {
+        zipChannelsToLegacy(layer).forEach((k, i) => {
           if (selFrames.has(k.frame)) newKfSet.add(kfKey(layer.id, i));
         });
       }
@@ -1142,9 +1142,9 @@ export class TimelineCanvasRenderer {
       for (const group of project.value.groups) {
         const layer = group.circles.find(c => c.id === layerId);
         if (!layer) continue;
-        for (let i = 0; i < layer.keyframes.length - 1; i++) {
-          if (selFrames.has(layer.keyframes[i].frame) &&
-              selFrames.has(layer.keyframes[i + 1].frame)) {
+        for (let i = 0; i < zipChannelsToLegacy(layer).length - 1; i++) {
+          if (selFrames.has(zipChannelsToLegacy(layer)[i].frame) &&
+              selFrames.has(zipChannelsToLegacy(layer)[i + 1].frame)) {
             newSegSet.add(segKey(layerId, i));
           }
         }
@@ -1224,17 +1224,17 @@ export class TimelineCanvasRenderer {
         const vOverlap = !(bottom < rowTop || top > rowBottom);
         if (vOverlap) {
           const layerKfIdx = new Set<number>();
-          for (let ki = 0; ki < layer.keyframes.length; ki++) {
-            const kfx = this.frameToX(layer.keyframes[ki].frame);
+          for (let ki = 0; ki < zipChannelsToLegacy(layer).length; ki++) {
+            const kfx = this.frameToX(zipChannelsToLegacy(layer)[ki].frame);
             if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
               kfs.add(kfKey(layer.id, ki));
               layerKfIdx.add(ki);
             }
           }
-          for (let si = 0; si < layer.keyframes.length - 1; si++) {
+          for (let si = 0; si < zipChannelsToLegacy(layer).length - 1; si++) {
             if (!layerKfIdx.has(si) || !layerKfIdx.has(si + 1)) continue;
-            const kf = layer.keyframes[si];
-            const nextKf = layer.keyframes[si + 1];
+            const kf = zipChannelsToLegacy(layer)[si];
+            const nextKf = zipChannelsToLegacy(layer)[si + 1];
             if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
             segs.add(segKey(layer.id, si));
           }
@@ -1287,8 +1287,8 @@ export class TimelineCanvasRenderer {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of visibleCircles(group)) {
         const cy = trackY + trackH / 2;
-        for (let ki = 0; ki < layer.keyframes.length; ki++) {
-          const kf = layer.keyframes[ki];
+        for (let ki = 0; ki < zipChannelsToLegacy(layer).length; ki++) {
+          const kf = zipChannelsToLegacy(layer)[ki];
           const kx = this.frameToX(kf.frame);
           if (Math.abs(x - kx) < DIAMOND_SIZE + 3 && Math.abs(y - cy) < DIAMOND_SIZE + 3) {
             return { groupId: group.id, layerId: layer.id, frame: kf.frame, kfIdx: ki };
@@ -1380,9 +1380,9 @@ export class TimelineCanvasRenderer {
       for (const layer of visibleCircles(group)) {
         const cy = trackY + trackH / 2;
         if (Math.abs(y - cy) < trackH / 2) {
-          for (let i = 0; i < layer.keyframes.length - 1; i++) {
-            const kf = layer.keyframes[i];
-            const nextKf = layer.keyframes[i + 1];
+          for (let i = 0; i < zipChannelsToLegacy(layer).length - 1; i++) {
+            const kf = zipChannelsToLegacy(layer)[i];
+            const nextKf = zipChannelsToLegacy(layer)[i + 1];
             // Skip segment if keyframes have identical values (no transition)
             if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
             const f1 = kf.frame;
@@ -1491,7 +1491,7 @@ export class TimelineCanvasRenderer {
           const idx = parseInt(idxStr, 10);
           for (const g of groups) {
             const l = g.circles.find(c => c.id === lid);
-            if (l && l.keyframes[idx]) { consider(l.keyframes[idx].frame); break; }
+            if (l && zipChannelsToLegacy(l)[idx]) { consider(zipChannelsToLegacy(l)[idx].frame); break; }
           }
         }
         for (const key of selectedMultiSegments.value) {
@@ -1499,9 +1499,9 @@ export class TimelineCanvasRenderer {
           const idx = parseInt(idxStr, 10);
           for (const g of groups) {
             const l = g.circles.find(c => c.id === lid);
-            if (l && l.keyframes[idx] && l.keyframes[idx + 1]) {
-              consider(l.keyframes[idx].frame);
-              consider(l.keyframes[idx + 1].frame);
+            if (l && zipChannelsToLegacy(l)[idx] && zipChannelsToLegacy(l)[idx + 1]) {
+              consider(zipChannelsToLegacy(l)[idx].frame);
+              consider(zipChannelsToLegacy(l)[idx + 1].frame);
               break;
             }
           }
@@ -1524,9 +1524,9 @@ export class TimelineCanvasRenderer {
       } else if (selLayer && selSegment !== null) {
         for (const g of groups) {
           const l = g.circles.find(c => c.id === selLayer);
-          if (l && l.keyframes[selSegment] && l.keyframes[selSegment + 1]) {
-            consider(l.keyframes[selSegment].frame);
-            consider(l.keyframes[selSegment + 1].frame);
+          if (l && zipChannelsToLegacy(l)[selSegment] && zipChannelsToLegacy(l)[selSegment + 1]) {
+            consider(zipChannelsToLegacy(l)[selSegment].frame);
+            consider(zipChannelsToLegacy(l)[selSegment + 1].frame);
             break;
           }
         }
@@ -1623,7 +1623,7 @@ export class TimelineCanvasRenderer {
       if (isGroupCollapsedDisplay(group.id) && group.circles.length > 0) {
         const ghostFrames = new Set<number>();
         for (const layer of group.circles) {
-          for (const kf of layer.keyframes) ghostFrames.add(kf.frame);
+          for (const kf of zipChannelsToLegacy(layer)) ghostFrames.add(kf.frame);
         }
         const ghostCy = trackY + GROUP_HEADER_HEIGHT / 2;
         const ghostSize = DIAMOND_SIZE - 2;
@@ -1678,9 +1678,9 @@ export class TimelineCanvasRenderer {
         ctx.fillRect(0, trackY + trackH - 1, W, 1);
 
         // ── Segments ──
-        for (let i = 0; i < layer.keyframes.length - 1; i++) {
-          const kf = layer.keyframes[i];
-          const nextKf = layer.keyframes[i + 1];
+        for (let i = 0; i < zipChannelsToLegacy(layer).length - 1; i++) {
+          const kf = zipChannelsToLegacy(layer)[i];
+          const nextKf = zipChannelsToLegacy(layer)[i + 1];
 
           // Skip segment if keyframes have identical values (no transition)
           if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
@@ -1725,7 +1725,7 @@ export class TimelineCanvasRenderer {
 
             // Compute global range across this layer's keyframes for normalization
             // Use the range visible across ALL segments so curves stay consistent
-            const allKfs = layer.keyframes;
+            const allKfs = zipChannelsToLegacy(layer);
             let globalMin = Infinity, globalMax = -Infinity;
             for (const k of allKfs) {
               globalMin = Math.min(globalMin, k.x, k.y, k.radius);
@@ -1807,8 +1807,8 @@ export class TimelineCanvasRenderer {
         }
 
         // ── Keyframe diamonds ──
-        for (let ki = 0; ki < layer.keyframes.length; ki++) {
-          const kf = layer.keyframes[ki];
+        for (let ki = 0; ki < zipChannelsToLegacy(layer).length; ki++) {
+          const kf = zipChannelsToLegacy(layer)[ki];
           const x = this.frameToX(kf.frame);
           if (x < -DIAMOND_SIZE * 2 || x > W + DIAMOND_SIZE * 2) continue;
 

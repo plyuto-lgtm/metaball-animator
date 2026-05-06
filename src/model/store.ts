@@ -1,8 +1,36 @@
 import { signal, computed } from '@preact/signals';
 import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, BridgeKeyframe, CircleLayer, EasingConfig } from './types';
-import { DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, bridgePairKey, nextGroupColor, uid } from './types';
-import { interpolateKeyframes, interpolateBridge } from '../engine/interpolation';
+import {
+  DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, bridgePairKey, nextGroupColor, uid,
+  splitLegacyKeyframes, zipChannelsToLegacy, applyLegacyKeyframes, migrateCircleLayer,
+} from './types';
+import { sampleCircle, interpolateBridge } from '../engine/interpolation';
 import { pushSnapshot } from './history';
+
+/** Zip a layer's two channel timelines into the legacy combined shape.
+ *  Most store actions still operate on the combined shape — they read via
+ *  this helper, mutate, then write back via `setLayerKeyframes` so both
+ *  channels stay in lockstep. New per-channel actions write directly to
+ *  `posKeyframes` / `sizeKeyframes`. */
+function getLayerKeyframes(layer: CircleLayer): Keyframe[] {
+  return zipChannelsToLegacy(layer);
+}
+
+/** Replace both channels from a combined-keyframe array. */
+function setLayerKeyframes(layer: CircleLayer, kfs: Keyframe[]): CircleLayer {
+  return applyLegacyKeyframes(layer, kfs);
+}
+
+function interpolateKeyframes(kfs: Keyframe[], frame: number): CircleState {
+  // Reconstruct the legacy single-array sampler from the channel-aware
+  // primitives. Only used inside the store for "what's the current value"
+  // probes — frame rendering goes through `sampleCircle` directly.
+  const { posKeyframes, sizeKeyframes } = splitLegacyKeyframes(kfs);
+  return sampleCircle(
+    { posKeyframes, sizeKeyframes } as CircleLayer,
+    frame,
+  );
+}
 
 // ─── Core Signals ───
 
@@ -407,18 +435,11 @@ export const frameStates = computed<GroupState[]>(() => {
 
   return p.groups.map(g => ({
     groupId: g.id,
-    circles: g.circles.map(c => interpolateCircle(c.keyframes, frame)),
+    circles: g.circles.map(c => sampleCircle(c, frame)),
     connection: g.connection,
     visible: g.visible && g.circles.every(c => c.visible),
   }));
 });
-
-function interpolateCircle(keyframes: Keyframe[], frame: number): CircleState {
-  if (keyframes.length === 0) {
-    return { x: 0, y: 0, r: 50 };
-  }
-  return interpolateKeyframes(keyframes, frame);
-}
 
 // ─── Actions ───
 
@@ -453,39 +474,42 @@ export function createDefaultProject(): Project {
     bezier: [0.6, 0, 0.4, 1],
   });
 
+  const seed = (kfs: Keyframe[]): Pick<CircleLayer, 'posKeyframes' | 'sizeKeyframes'> =>
+    splitLegacyKeyframes(kfs);
+
   // Item A — hub, immobile.
-  g.circles[0].keyframes = [
+  Object.assign(g.circles[0], seed([
     { frame: 0, x: 400, y: 300, radius: 80, easing: easeIO() },
-  ];
+  ]));
   // Item B — drops down then returns. Spring-in, ease into hold, snap
   // back through the bezier on the return segment.
-  g.circles[1].keyframes = [
+  Object.assign(g.circles[1], seed([
     { frame: 0,  x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 60, x: 400, y: 470, radius: 56, easing: easeIO() },
     { frame: 75, x: 400, y: 470, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
   // Item C — slides left then returns.
-  g.circles[2].keyframes = [
+  Object.assign(g.circles[2], seed([
     { frame: 5,  x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 65, x: 230, y: 300, radius: 56, easing: easeIO() },
     { frame: 75, x: 230, y: 300, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
   // Item D — slides right then returns.
-  g.circles[3].keyframes = [
+  Object.assign(g.circles[3], seed([
     { frame: 10, x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 70, x: 570, y: 300, radius: 56, easing: easeIO() },
     { frame: 75, x: 570, y: 300, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
   // Item E — rises up then returns. Tightest cascade: no separate hold
   // beat, the apex bezier directly chains into the snap-back ease.
-  g.circles[4].keyframes = [
+  Object.assign(g.circles[4], seed([
     { frame: 15, x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 75, x: 400, y: 130, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
 
   // Hub-and-spoke topology: A connects to each outer ball; each outer
   // ball connects only back to A. Overrides the chain wiring that
@@ -517,14 +541,18 @@ export function createGroup(
   // insertion order: i ↔ i+1 for every adjacent pair. Endpoints get
   // one connection; interior circles get two. Users can opt into a
   // full mesh via the "Select all" control in the relation editor.
-  const circles = positions.map((pos, i) => ({
-    id: uid(),
-    name: `Item ${String.fromCharCode(65 + i)}`,
-    keyframes: [{ frame: 0, x: pos.x, y: pos.y, radius: pos.r, easing: { ...DEFAULT_EASING } }],
-    visible: true,
-    locked: false,
-    relation: { targets: [] as string[] },
-  }));
+  const circles: CircleLayer[] = positions.map((pos, i) => {
+    const easing: EasingConfig = { ...DEFAULT_EASING };
+    return {
+      id: uid(),
+      name: `Item ${String.fromCharCode(65 + i)}`,
+      posKeyframes: [{ frame: 0, x: pos.x, y: pos.y, easing }],
+      sizeKeyframes: [{ frame: 0, radius: pos.r, easing }],
+      visible: true,
+      locked: false,
+      relation: { targets: [] as string[] },
+    };
+  });
   for (let i = 0; i < circles.length; i++) {
     const t: string[] = [];
     if (i > 0) t.push(circles[i - 1].id);
@@ -582,7 +610,7 @@ export function setProjectFps(newFps: number): void {
         // Rescale + dedupe by frame. Sort first so "keep first" keeps the
         // earliest keyframe on each collided index, which matches the
         // original ordering after rescale.
-        const rescaled = l.keyframes
+        const rescaled = getLayerKeyframes(l)
           .map(k => ({ ...k, frame: scale(k.frame) }))
           .sort((a, b) => a.frame - b.frame);
         const seen = new Set<number>();
@@ -592,7 +620,7 @@ export function setProjectFps(newFps: number): void {
           seen.add(k.frame);
           kept.push(k);
         }
-        return { ...l, keyframes: kept };
+        return { ...l, ...splitLegacyKeyframes(kept) };
       }),
     })),
   };
@@ -639,7 +667,8 @@ export function addCircleToGroup(groupId: string): void {
     groups: p.groups.map(g => {
       if (g.id !== groupId) return g;
       const last = g.circles[g.circles.length - 1];
-      const lastKf = last.keyframes[0];
+      const lastPos = last.posKeyframes[0] ?? { frame: 0, x: 0, y: 0, easing: { ...DEFAULT_EASING } };
+      const lastSize = last.sizeKeyframes[0] ?? { frame: 0, radius: 50, easing: { ...DEFAULT_EASING } };
       const letter = String.fromCharCode(65 + g.circles.length);
       const newId = uid();
       // Chain default: new circle connects only to the previously
@@ -648,13 +677,8 @@ export function addCircleToGroup(groupId: string): void {
       const newCircle: CircleLayer = {
         id: newId,
         name: `Item ${letter}`,
-        keyframes: [{
-          frame: 0,
-          x: lastKf.x + 150,
-          y: lastKf.y,
-          radius: lastKf.radius * 0.8,
-          easing: { ...DEFAULT_EASING },
-        }],
+        posKeyframes: [{ frame: 0, x: lastPos.x + 150, y: lastPos.y, easing: { ...DEFAULT_EASING } }],
+        sizeKeyframes: [{ frame: 0, radius: lastSize.radius * 0.8, easing: { ...DEFAULT_EASING } }],
         visible: true,
         locked: false,
         relation: { targets: [last.id] },
@@ -720,16 +744,16 @@ export function setKeyframesAtCurrentFrameBatch(
         if (!u) return l;
         const nx = snapped ? Math.round(u.x) : u.x;
         const ny = snapped ? Math.round(u.y) : u.y;
-        const kfs = [...l.keyframes];
+        const kfs = [...getLayerKeyframes(l)];
         const i = kfs.findIndex(k => k.frame === frame);
         if (i >= 0) {
           kfs[i] = { ...kfs[i], x: nx, y: ny };
         } else {
-          const cur = interpolateKeyframes(l.keyframes, frame);
+          const cur = interpolateKeyframes(getLayerKeyframes(l), frame);
           kfs.push({ frame, x: nx, y: ny, radius: cur.r, easing: { ...DEFAULT_EASING } });
           kfs.sort((a, b) => a.frame - b.frame);
         }
-        return { ...l, keyframes: kfs };
+        return { ...l, ...splitLegacyKeyframes(kfs) };
       }),
     })),
   };
@@ -758,7 +782,7 @@ export function setKeyframeAtCurrentFrame(
     const updateLayer = (layer: CircleLayer) => {
       if (layer.id !== layerId) return layer;
 
-      const kfs = [...layer.keyframes];
+      const kfs = [...getLayerKeyframes(layer)];
       const existingIdx = kfs.findIndex(k => k.frame === frame);
 
       if (existingIdx >= 0) {
@@ -774,7 +798,7 @@ export function setKeyframeAtCurrentFrame(
         });
         kfs.sort((a, b) => a.frame - b.frame);
       }
-      return { ...layer, keyframes: kfs };
+      return { ...layer, ...splitLegacyKeyframes(kfs) };
     };
 
     return { ...g, circles: g.circles.map(c => updateLayer(c)) };
@@ -798,7 +822,7 @@ export function addKeyframeAtCurrentFrame(): void {
 
     const circles = g.circles.map(layer => {
       if (layerId && layer.id !== layerId) return layer;
-      const kfs = [...layer.keyframes];
+      const kfs = [...getLayerKeyframes(layer)];
       const alreadyExists = kfs.some(k => k.frame === frame);
       if (alreadyExists) return layer;
       const current = interpolateKeyframes(kfs, frame);
@@ -811,7 +835,7 @@ export function addKeyframeAtCurrentFrame(): void {
         easing: { ...DEFAULT_EASING },
       });
       kfs.sort((a, b) => a.frame - b.frame);
-      return { ...layer, keyframes: kfs };
+      return { ...layer, ...splitLegacyKeyframes(kfs) };
     });
 
     return { ...g, circles };
@@ -857,8 +881,8 @@ export function flipSelectedSegment(): boolean {
   }
   if (!layer || !groupId) return false;
 
-  const a = layer.keyframes[segIdx];
-  const b = layer.keyframes[segIdx + 1];
+  const a = getLayerKeyframes(layer)[segIdx];
+  const b = getLayerKeyframes(layer)[segIdx + 1];
   if (!a || !b) return false;
 
   pushSnapshot();
@@ -871,12 +895,12 @@ export function flipSelectedSegment(): boolean {
         ...g,
         circles: g.circles.map(l => {
           if (l.id !== layerId) return l;
-          const kfs = l.keyframes.map((k, i) => {
+          const kfs = getLayerKeyframes(l).map((k, i) => {
             if (i === segIdx) return { ...k, x: b.x, y: b.y, radius: b.radius };
             if (i === segIdx + 1) return { ...k, x: a.x, y: a.y, radius: a.radius };
             return k;
           });
-          return { ...l, keyframes: kfs };
+          return { ...l, ...splitLegacyKeyframes(kfs) };
         }),
       };
     }),
@@ -917,7 +941,7 @@ export function getSelectedSegmentEasings(): EasingConfig[] {
     const [layerId, idxStr] = key.split(':');
     const l = layerById.get(layerId);
     if (!l) continue;
-    const kf = l.keyframes[parseInt(idxStr, 10)];
+    const kf = getLayerKeyframes(l)[parseInt(idxStr, 10)];
     if (kf) out.push(kf.easing);
   }
   return out;
@@ -944,10 +968,8 @@ export function applyEasingToSelectedSegments(easing: EasingConfig): void {
       circles: g.circles.map(l => {
         const idxs = byLayer.get(l.id);
         if (!idxs) return l;
-        return {
-          ...l,
-          keyframes: l.keyframes.map((k, i) => idxs.has(i) ? { ...k, easing } : k),
-        };
+        const updated = getLayerKeyframes(l).map((k, i) => idxs.has(i) ? { ...k, easing } : k);
+        return setLayerKeyframes(l, updated);
       }),
     })),
   };
@@ -1021,7 +1043,7 @@ export function staggerSelectedKeyframes(gap: number): boolean {
   for (const t of targets) {
     const layer = layerById.get(t.layerId);
     if (!layer) continue;
-    const kf = layer.keyframes[t.kfIdx];
+    const kf = getLayerKeyframes(layer)[t.kfIdx];
     if (!kf) continue;
     resolved.push({ ...t, frame: kf.frame, layerOrder: layerOrder.get(t.layerId) ?? 0 });
   }
@@ -1049,7 +1071,7 @@ export function staggerSelectedKeyframes(gap: number): boolean {
       if (!m) return c;
       // Apply new frames; dedupe collisions (moved kfs win over unmoved).
       const byFrame = new Map<number, Keyframe>();
-      c.keyframes.forEach((kf, idx) => {
+      getLayerKeyframes(c).forEach((kf, idx) => {
         const newFrame = m.get(idx);
         const wasMoved = newFrame !== undefined;
         const next = wasMoved ? { ...kf, frame: newFrame } : kf;
@@ -1057,7 +1079,7 @@ export function staggerSelectedKeyframes(gap: number): boolean {
         if (!existing || wasMoved) byFrame.set(next.frame, next);
       });
       const sorted = Array.from(byFrame.values()).sort((a, b) => a.frame - b.frame);
-      return { ...c, keyframes: sorted };
+      return { ...c, ...splitLegacyKeyframes(sorted) };
     }),
   }));
 
@@ -1108,7 +1130,7 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
   for (const g of p.groups) {
     for (const l of g.circles) {
       if (!idSet.has(l.id)) continue;
-      const s = interpolateKeyframes(l.keyframes, frame);
+      const s = interpolateKeyframes(getLayerKeyframes(l), frame);
       targets.push({ layerId: l.id, x: s.x, y: s.y, r: s.r });
     }
   }
@@ -1212,12 +1234,12 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
         if (!np) return l;
         const nx = snapped ? Math.round(np.x) : np.x;
         const ny = snapped ? Math.round(np.y) : np.y;
-        const kfs = [...l.keyframes];
+        const kfs = [...getLayerKeyframes(l)];
         const existingIdx = kfs.findIndex(k => k.frame === frame);
         if (existingIdx >= 0) {
           kfs[existingIdx] = { ...kfs[existingIdx], x: nx, y: ny };
         } else {
-          const current = interpolateKeyframes(l.keyframes, frame);
+          const current = interpolateKeyframes(getLayerKeyframes(l), frame);
           kfs.push({
             frame,
             x: nx,
@@ -1227,7 +1249,7 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
           });
           kfs.sort((a, b) => a.frame - b.frame);
         }
-        return { ...l, keyframes: kfs };
+        return { ...l, ...splitLegacyKeyframes(kfs) };
       }),
     })),
   };
@@ -1256,7 +1278,7 @@ function alignSelectedKeyframes(mode: AlignMode): void {
     for (const g of p.groups) {
       const layer = g.circles.find(c => c.id === lid);
       if (!layer) continue;
-      const kf = layer.keyframes[kfIdx];
+      const kf = getLayerKeyframes(layer)[kfIdx];
       if (!kf) break;
       targets.push({ layerId: lid, kfIdx, x: kf.x, y: kf.y, r: kf.radius });
       break;
@@ -1349,7 +1371,7 @@ function alignSelectedKeyframes(mode: AlignMode): void {
         if (!touched) return l;
         return {
           ...l,
-          keyframes: l.keyframes.map((kf, i) => {
+          posKeyframes: l.posKeyframes.map((kf, i) => {
             const np = updates.get(i);
             if (!np) return kf;
             const nx = snapped ? Math.round(np.x) : np.x;
@@ -1372,7 +1394,7 @@ export function nudgeSelectedCircles(dx: number, dy: number): boolean {
     for (const g of project.value.groups) {
       for (const l of g.circles) {
         if (!multi.has(l.id)) continue;
-        const cur = interpolateKeyframes(l.keyframes, frame);
+        const cur = interpolateKeyframes(getLayerKeyframes(l), frame);
         updates.set(l.id, { x: cur.x + dx, y: cur.y + dy });
       }
     }
@@ -1398,7 +1420,7 @@ export function nudgeSelectedCircle(dx: number, dy: number): boolean {
   }
   if (!layer) return false;
 
-  const current = interpolateKeyframes(layer.keyframes, currentFrame.value);
+  const current = interpolateKeyframes(getLayerKeyframes(layer), currentFrame.value);
   setKeyframeAtCurrentFrame(layerId, {
     x: current.x + dx,
     y: current.y + dy,

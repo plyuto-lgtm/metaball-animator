@@ -1,3 +1,4 @@
+import { zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { TourDemo } from './TourDemo';
@@ -168,7 +169,7 @@ const STEPS: Step[] = [
       // Pick a layer that actually has keyframes so the user can see a
       // real curve, not the flat baseline of an unanimated track.
       const g = project.value.groups[0];
-      const animated = g?.circles.find(c => c.keyframes.length >= 2);
+      const animated = g?.circles.find(c => zipChannelsToLegacy(c).length >= 2);
       const target = animated ?? g?.circles[0];
       if (g && target) {
         selectedGroupId.value = g.id;
@@ -201,7 +202,7 @@ const STEPS: Step[] = [
       const prevL = selectedLayerId.value;
       const prevS = selectedSegmentIdx.value;
       const g = project.value.groups[0];
-      const animated = g?.circles.find(c => c.keyframes.length >= 2);
+      const animated = g?.circles.find(c => zipChannelsToLegacy(c).length >= 2);
       if (g && animated) {
         selectedGroupId.value = g.id;
         selectedLayerId.value = animated.id;

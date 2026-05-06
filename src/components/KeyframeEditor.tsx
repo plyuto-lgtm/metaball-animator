@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
 import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
-import { interpolateKeyframes } from '../engine/interpolation';
+import { sampleCircle } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
 import { Trash, ArrowRight } from 'iconoir-react';
-import { DEFAULT_EASING, type EasingConfig, type CircleLayer } from '../model/types';
+import { DEFAULT_EASING, type EasingConfig, type CircleLayer, zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 
 export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
@@ -59,9 +59,9 @@ export function KeyframeEditor() {
               const s = drops.get(l.id);
               if (!s) return l;
               // Always keep at least one keyframe so the layer survives.
-              const kept = l.keyframes.filter((_, i) => !s.has(i));
-              if (kept.length === 0) return { ...l, keyframes: [l.keyframes[0]] };
-              return { ...l, keyframes: kept };
+              const kept = zipChannelsToLegacy(l).filter((_, i) => !s.has(i));
+              if (kept.length === 0) return { ...l, ...splitLegacyKeyframes([zipChannelsToLegacy(l)[0]]) };
+              return { ...l, ...splitLegacyKeyframes(kept) };
             }),
           })),
         };
@@ -81,8 +81,8 @@ export function KeyframeEditor() {
       }
 
       const frame = currentFrame.value;
-      const kf = layer.keyframes.find(k => k.frame === frame);
-      const canRemoveKeyframe = kf && layer.keyframes.length > 1;
+      const kf = zipChannelsToLegacy(layer).find(k => k.frame === frame);
+      const canRemoveKeyframe = kf && zipChannelsToLegacy(layer).length > 1;
 
       e.preventDefault();
       if (canRemoveKeyframe) {
@@ -93,7 +93,7 @@ export function KeyframeEditor() {
             if (g.id !== groupId) return g;
             const patchLayer = (l: CircleLayer): CircleLayer => {
               if (l.id !== layerId) return l;
-              return { ...l, keyframes: l.keyframes.filter(k => k.frame !== frame) };
+              return { ...l, ...splitLegacyKeyframes(zipChannelsToLegacy(l).filter(k => k.frame !== frame)) };
             };
             return { ...g, circles: g.circles.map(c => patchLayer(c)) };
           }),
@@ -127,7 +127,7 @@ export function KeyframeEditor() {
     return <GroupPropertiesPanel group={group} />;
   }
 
-  if (segIdx !== null && segIdx >= 0 && segIdx < layer.keyframes.length - 1) {
+  if (segIdx !== null && segIdx >= 0 && segIdx < zipChannelsToLegacy(layer).length - 1) {
     return <SegmentEditor groupId={groupId} layerId={layerId!} layer={layer} segIdx={segIdx} />;
   }
   return <CirclePropertyEditor groupId={groupId} layerId={layerId!} layer={layer} group={group} />;
@@ -212,8 +212,8 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
 function SegmentEditor({ groupId, layerId, layer, segIdx }: {
   groupId: string; layerId: string; layer: CircleLayer; segIdx: number;
 }) {
-  const kfFrom = layer.keyframes[segIdx];
-  const kfTo = layer.keyframes[segIdx + 1];
+  const kfFrom = zipChannelsToLegacy(layer)[segIdx];
+  const kfTo = zipChannelsToLegacy(layer)[segIdx + 1];
   const duration = kfTo.frame - kfFrom.frame;
 
   const updateSegmentEasing = (easing: EasingConfig) => {
@@ -224,12 +224,10 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
         if (g.id !== groupId) return g;
         const patchLayer = (l: CircleLayer): CircleLayer => {
           if (l.id !== layerId) return l;
-          return {
-            ...l,
-            keyframes: l.keyframes.map((k, i) =>
-              i === segIdx ? { ...k, easing } : k
-            ),
-          };
+          const next = zipChannelsToLegacy(l).map((k, i) =>
+            i === segIdx ? { ...k, easing } : k
+          );
+          return { ...l, ...splitLegacyKeyframes(next) };
         };
         return { ...g, circles: g.circles.map(c => patchLayer(c)) };
       }),
@@ -274,8 +272,8 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
   groupId: string; layerId: string; layer: CircleLayer; group: import('../model/types').MetaballGroup;
 }) {
   const frame = currentFrame.value;
-  const kfAtFrame = layer.keyframes.find(k => k.frame === frame);
-  const interpolated = interpolateKeyframes(layer.keyframes, frame);
+  const kfAtFrame = zipChannelsToLegacy(layer).find(k => k.frame === frame);
+  const interpolated = sampleCircle(layer, frame);
   const isOnKeyframe = !!kfAtFrame;
 
   const updateProp = (props: Partial<{ x: number; y: number; radius: number }>) => {
@@ -283,7 +281,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
   };
 
   const deleteKeyframe = () => {
-    if (!kfAtFrame || layer.keyframes.length <= 1) return;
+    if (!kfAtFrame || zipChannelsToLegacy(layer).length <= 1) return;
     const p = project.value;
     project.value = {
       ...p,
@@ -291,7 +289,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
         if (g.id !== groupId) return g;
         const patchLayer = (l: CircleLayer): CircleLayer => {
           if (l.id !== layerId) return l;
-          return { ...l, keyframes: l.keyframes.filter(k => k.frame !== frame) };
+          return { ...l, ...splitLegacyKeyframes(zipChannelsToLegacy(l).filter(k => k.frame !== frame)) };
         };
         return { ...g, circles: g.circles.map(c => patchLayer(c)) };
       }),
