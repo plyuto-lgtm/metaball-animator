@@ -582,26 +582,34 @@ export function RelationEditor({ layer, group }: { layer: CircleLayer; group: ty
   const allConnected = otherCircles.length > 0 && otherCircles.every(c => rel.targets.includes(c.id));
   const noneConnected = rel.targets.length === 0;
 
-  // When the list has more items than its 40%-cap can show, the row of
-  // glyphs gets cramped and the labels truncate. Watch for that and
-  // toggle a class on the parent `.floating-panel--relations` so CSS
-  // can widen the card to relieve the pressure. The class lives on the
-  // ancestor (not on us) because the panel chrome is owned by the
-  // RightSidebar stack — we can't widen ourselves without it.
+  // The relations card caps at 40% of the AVAILABLE canvas-area
+  // height (i.e. the stack's containing block), not 40% of the stack's
+  // own content — otherwise a small stack pins this panel to a tiny
+  // value even when there's plenty of room. We measure the stack's
+  // parent and write the cap onto the panel inline. Width also bumps
+  // to 320px when the inner list is overflowing so cramped lists get
+  // breathing room.
   const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
     const panel = el.closest('.floating-panel--relations') as HTMLElement | null;
     if (!panel) return;
+    const stack = panel.parentElement as HTMLElement | null;
+    const container = stack?.parentElement as HTMLElement | null;
     const update = () => {
+      if (container) {
+        const cap = Math.max(120, Math.round(container.clientHeight * 0.4));
+        panel.style.maxHeight = `${cap}px`;
+      }
       const overflow = el.scrollHeight > el.clientHeight + 1;
       panel.classList.toggle('is-overflow', overflow);
     };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => { ro.disconnect(); panel.classList.remove('is-overflow'); };
+    if (container) ro.observe(container);
+    return () => { ro.disconnect(); panel.classList.remove('is-overflow'); panel.style.maxHeight = ''; };
   }, [otherCircles.length]);
 
   return (

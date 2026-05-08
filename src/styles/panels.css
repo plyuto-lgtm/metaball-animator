@@ -203,10 +203,12 @@
 }
 
 /* Relations card at the top of the stack — capped so a long
-   "Connects to" list never starves the inspector below. The inner
-   list scrolls; everything else stays put. */
+   "Connects to" list never starves the inspector below. The
+   max-height itself is set inline by RelationEditor against the
+   stack's containing block so the cap reads from the available
+   canvas-area height, not from the stack's own (content-driven)
+   height. The inner list scrolls; everything else stays put. */
 .floating-panel--relations {
-  max-height: 40%;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
