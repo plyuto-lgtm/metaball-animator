@@ -4,7 +4,7 @@ import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward,
 } from '../model/playback';
-import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp, KeyframePlus, FlipReverse } from 'iconoir-react';
+import { SkipPrev, SkipNext, Play, Pause, Rewind, Forward, Repeat, GraphUp, KeyframePlus, FlipReverse, Link, LinkSlash } from 'iconoir-react';
 import { UIButton } from './UI';
 
 const FPS_PRESETS = [24, 30, 60];
@@ -74,14 +74,9 @@ export function PlaybackControls() {
           <GraphUp width={16} height={16} />
         </UIButton>
         <UIButton icon size="sm" active={bridgesVisible.value} onClick={toggleBridgesVisible} title={bridgesVisible.value ? 'Hide bridges' : 'Show bridges'} style={{ marginLeft: '8px' }}>
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="3.5" cy="8" r="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <circle cx="12.5" cy="8" r="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <line x1="6" y1="8" x2="10" y2="8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            {!bridgesVisible.value && (
-              <line x1="1.5" y1="14.5" x2="14.5" y2="1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            )}
-          </svg>
+          {bridgesVisible.value
+            ? <Link width={16} height={16} />
+            : <LinkSlash width={16} height={16} />}
         </UIButton>
       </div>
 

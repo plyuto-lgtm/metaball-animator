@@ -680,6 +680,10 @@ function RelationRow({ name, connected, groupColor, onClick, onHoverIn, onHoverO
       style={{
         display: 'flex', alignItems: 'center', gap: '8px',
         height: '24px', padding: '0 6px 0 0',
+        // Keep the 24px row height even when the list overflows its
+        // capped container — without this, the default flex-shrink:1
+        // squeezes rows into a vertical mush instead of scrolling.
+        flexShrink: 0,
         fontSize: 'var(--fs-sm)',
         color: connected ? 'var(--accent)' : 'var(--text-dim)',
         fontWeight: connected ? 500 : 400,
