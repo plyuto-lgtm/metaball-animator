@@ -1,57 +1,61 @@
-import type { Keyframe, BridgeKeyframe, CircleState } from '../model/types';
+import type {
+  PositionKeyframe, SizeKeyframe, BridgeKeyframe,
+  CircleState, CircleLayer,
+} from '../model/types';
 import { evaluateEasing } from './easing';
 
-/**
- * Interpolate a list of keyframes at a given frame number.
- * Returns the interpolated circle state { x, y, r }.
- */
-export function interpolateKeyframes(keyframes: Keyframe[], frame: number): CircleState {
-  if (keyframes.length === 0) {
-    return { x: 0, y: 0, r: 50 };
-  }
+/** Default position when a layer has no position keyframes — keeps the
+ *  circle anchored at the canvas origin instead of teleporting. */
+const DEFAULT_X = 0;
+const DEFAULT_Y = 0;
+/** Default radius when a layer has no size keyframes. */
+const DEFAULT_R = 50;
 
-  if (keyframes.length === 1) {
-    const k = keyframes[0];
-    return { x: k.x, y: k.y, r: k.radius };
-  }
+/** Sample the position channel — returns x and y at `frame`. */
+export function interpolatePosition(kfs: PositionKeyframe[], frame: number): { x: number; y: number } {
+  if (kfs.length === 0) return { x: DEFAULT_X, y: DEFAULT_Y };
+  if (kfs.length === 1) return { x: kfs[0].x, y: kfs[0].y };
+  if (frame <= kfs[0].frame) return { x: kfs[0].x, y: kfs[0].y };
+  const last = kfs[kfs.length - 1];
+  if (frame >= last.frame) return { x: last.x, y: last.y };
 
-  // Before first keyframe — hold first value
-  if (frame <= keyframes[0].frame) {
-    const k = keyframes[0];
-    return { x: k.x, y: k.y, r: k.radius };
-  }
-
-  // After last keyframe — hold last value
-  if (frame >= keyframes[keyframes.length - 1].frame) {
-    const k = keyframes[keyframes.length - 1];
-    return { x: k.x, y: k.y, r: k.radius };
-  }
-
-  // Find surrounding keyframes
   let prevIdx = 0;
-  for (let i = 0; i < keyframes.length - 1; i++) {
-    if (keyframes[i].frame <= frame && keyframes[i + 1].frame >= frame) {
-      prevIdx = i;
-      break;
-    }
+  for (let i = 0; i < kfs.length - 1; i++) {
+    if (kfs[i].frame <= frame && kfs[i + 1].frame >= frame) { prevIdx = i; break; }
   }
+  const prev = kfs[prevIdx];
+  const next = kfs[prevIdx + 1];
+  const dur = next.frame - prev.frame;
+  if (dur === 0) return { x: next.x, y: next.y };
+  const t = evaluateEasing(prev.easing, (frame - prev.frame) / dur);
+  return { x: lerp(prev.x, next.x, t), y: lerp(prev.y, next.y, t) };
+}
 
-  const prev = keyframes[prevIdx];
-  const next = keyframes[prevIdx + 1];
-  const segmentDuration = next.frame - prev.frame;
+/** Sample the size channel — returns the radius at `frame`. */
+export function interpolateSize(kfs: SizeKeyframe[], frame: number): { r: number } {
+  if (kfs.length === 0) return { r: DEFAULT_R };
+  if (kfs.length === 1) return { r: Math.max(1, kfs[0].radius) };
+  if (frame <= kfs[0].frame) return { r: Math.max(1, kfs[0].radius) };
+  const last = kfs[kfs.length - 1];
+  if (frame >= last.frame) return { r: Math.max(1, last.radius) };
 
-  if (segmentDuration === 0) {
-    return { x: next.x, y: next.y, r: next.radius };
+  let prevIdx = 0;
+  for (let i = 0; i < kfs.length - 1; i++) {
+    if (kfs[i].frame <= frame && kfs[i + 1].frame >= frame) { prevIdx = i; break; }
   }
+  const prev = kfs[prevIdx];
+  const next = kfs[prevIdx + 1];
+  const dur = next.frame - prev.frame;
+  if (dur === 0) return { r: Math.max(1, next.radius) };
+  const t = evaluateEasing(prev.easing, (frame - prev.frame) / dur);
+  return { r: Math.max(1, lerp(prev.radius, next.radius, t)) };
+}
 
-  const linearT = (frame - prev.frame) / segmentDuration;
-  const t = evaluateEasing(prev.easing, linearT);
-
-  return {
-    x: lerp(prev.x, next.x, t),
-    y: lerp(prev.y, next.y, t),
-    r: Math.max(1, lerp(prev.radius, next.radius, t)), // clamp radius to prevent disappearing
-  };
+/** Compose a full CircleState from the layer's two channel timelines. */
+export function sampleCircle(layer: CircleLayer, frame: number): CircleState {
+  const { x, y } = interpolatePosition(layer.posKeyframes, frame);
+  const { r } = interpolateSize(layer.sizeKeyframes, frame);
+  return { x, y, r };
 }
 
 function lerp(a: number, b: number, t: number): number {

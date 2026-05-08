@@ -1,3 +1,4 @@
+import { zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { TourDemo } from './TourDemo';
@@ -168,7 +169,7 @@ const STEPS: Step[] = [
       // Pick a layer that actually has keyframes so the user can see a
       // real curve, not the flat baseline of an unanimated track.
       const g = project.value.groups[0];
-      const animated = g?.circles.find(c => c.keyframes.length >= 2);
+      const animated = g?.circles.find(c => zipChannelsToLegacy(c).length >= 2);
       const target = animated ?? g?.circles[0];
       if (g && target) {
         selectedGroupId.value = g.id;
@@ -201,11 +202,16 @@ const STEPS: Step[] = [
       const prevL = selectedLayerId.value;
       const prevS = selectedSegmentIdx.value;
       const g = project.value.groups[0];
-      const animated = g?.circles.find(c => c.keyframes.length >= 2);
+      // Prefer a layer with a Position segment to spotlight; fall back to
+      // a Size segment if Position is flat. Avoids highlighting an empty
+      // channel and breaking the tour callout.
+      const animated = g?.circles.find(c => c.posKeyframes.length >= 2 || c.sizeKeyframes.length >= 2);
       if (g && animated) {
         selectedGroupId.value = g.id;
         selectedLayerId.value = animated.id;
-        selectedSegmentIdx.value = 0;
+        selectedSegmentIdx.value = animated.posKeyframes.length >= 2
+          ? { idx: 0, channel: 'pos' }
+          : { idx: 0, channel: 'size' };
       }
       return () => {
         selectedGroupId.value = prevG;

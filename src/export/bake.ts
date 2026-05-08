@@ -1,6 +1,6 @@
 import type { Project, ConnectionParams } from '../model/types';
 import { getCirclePairsFromRelations } from '../model/types';
-import { interpolateKeyframes } from '../engine/interpolation';
+import { sampleCircle } from '../engine/interpolation';
 import {
   metaball, conicalStub, dist, maxConnectionDist,
   type Circle, type Point,
@@ -52,7 +52,7 @@ export function bakeFrame(proj: Project, f: number): BakedFrame {
     if (!group.visible) continue;
 
     const circles: Circle[] = group.circles.map(c => {
-      const cs = interpolateKeyframes(c.keyframes, f);
+      const cs = sampleCircle(c, f);
       return { x: cs.x, y: cs.y, r: cs.r };
     });
     const conn = group.connection;

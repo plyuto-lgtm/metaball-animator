@@ -36,6 +36,8 @@
   --fg-a-08: rgba(255,255,255,0.08);
   --fg-a-15: rgba(255,255,255,0.15);
   --fg-a-25: rgba(255,255,255,0.25);
+  --fg-a-35: rgba(255,255,255,0.35);
+  --fg-a-50: rgba(255,255,255,0.5);
 
   /* Chevron ink — pure white in dark, pure black in light. Opacity-only
      control on top of this lets chevrons read crisply on any row bg
@@ -128,6 +130,8 @@
   --fg-a-08: rgba(0,0,0,0.10);
   --fg-a-15: rgba(0,0,0,0.18);
   --fg-a-25: rgba(0,0,0,0.30);
+  --fg-a-35: rgba(0,0,0,0.42);
+  --fg-a-50: rgba(0,0,0,0.55);
 
   --chevron-fg: rgba(0,0,0,0.9);
 

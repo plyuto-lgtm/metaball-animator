@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, selectedChannel, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
-import { interpolateKeyframes } from '../engine/interpolation';
+import { sampleCircle } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
 import { Trash, ArrowRight } from 'iconoir-react';
-import { DEFAULT_EASING, type EasingConfig, type CircleLayer } from '../model/types';
+import { DEFAULT_EASING, type EasingConfig, type CircleLayer, zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 
 export function KeyframeEditor() {
   const groupId = selectedGroupId.value;
@@ -59,9 +59,9 @@ export function KeyframeEditor() {
               const s = drops.get(l.id);
               if (!s) return l;
               // Always keep at least one keyframe so the layer survives.
-              const kept = l.keyframes.filter((_, i) => !s.has(i));
-              if (kept.length === 0) return { ...l, keyframes: [l.keyframes[0]] };
-              return { ...l, keyframes: kept };
+              const kept = zipChannelsToLegacy(l).filter((_, i) => !s.has(i));
+              if (kept.length === 0) return { ...l, ...splitLegacyKeyframes([zipChannelsToLegacy(l)[0]]) };
+              return { ...l, ...splitLegacyKeyframes(kept) };
             }),
           })),
         };
@@ -81,8 +81,8 @@ export function KeyframeEditor() {
       }
 
       const frame = currentFrame.value;
-      const kf = layer.keyframes.find(k => k.frame === frame);
-      const canRemoveKeyframe = kf && layer.keyframes.length > 1;
+      const kf = zipChannelsToLegacy(layer).find(k => k.frame === frame);
+      const canRemoveKeyframe = kf && zipChannelsToLegacy(layer).length > 1;
 
       e.preventDefault();
       if (canRemoveKeyframe) {
@@ -93,7 +93,7 @@ export function KeyframeEditor() {
             if (g.id !== groupId) return g;
             const patchLayer = (l: CircleLayer): CircleLayer => {
               if (l.id !== layerId) return l;
-              return { ...l, keyframes: l.keyframes.filter(k => k.frame !== frame) };
+              return { ...l, ...splitLegacyKeyframes(zipChannelsToLegacy(l).filter(k => k.frame !== frame)) };
             };
             return { ...g, circles: g.circles.map(c => patchLayer(c)) };
           }),
@@ -127,8 +127,11 @@ export function KeyframeEditor() {
     return <GroupPropertiesPanel group={group} />;
   }
 
-  if (segIdx !== null && segIdx >= 0 && segIdx < layer.keyframes.length - 1) {
-    return <SegmentEditor groupId={groupId} layerId={layerId!} layer={layer} segIdx={segIdx} />;
+  if (segIdx !== null) {
+    const arr = segIdx.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+    if (segIdx.idx >= 0 && segIdx.idx < arr.length - 1) {
+      return <SegmentEditor groupId={groupId} layerId={layerId!} layer={layer} seg={segIdx} />;
+    }
   }
   return <CirclePropertyEditor groupId={groupId} layerId={layerId!} layer={layer} group={group} />;
 }
@@ -209,11 +212,13 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
 
 // ─── Segment Easing Editor ───
 
-function SegmentEditor({ groupId, layerId, layer, segIdx }: {
-  groupId: string; layerId: string; layer: CircleLayer; segIdx: number;
+function SegmentEditor({ groupId, layerId, layer, seg }: {
+  groupId: string; layerId: string; layer: CircleLayer;
+  seg: { idx: number; channel: 'pos' | 'size' };
 }) {
-  const kfFrom = layer.keyframes[segIdx];
-  const kfTo = layer.keyframes[segIdx + 1];
+  const arr = seg.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+  const kfFrom = arr[seg.idx];
+  const kfTo = arr[seg.idx + 1];
   const duration = kfTo.frame - kfFrom.frame;
 
   const updateSegmentEasing = (easing: EasingConfig) => {
@@ -224,11 +229,15 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
         if (g.id !== groupId) return g;
         const patchLayer = (l: CircleLayer): CircleLayer => {
           if (l.id !== layerId) return l;
+          if (seg.channel === 'size') {
+            return {
+              ...l,
+              sizeKeyframes: l.sizeKeyframes.map((k, i) => i === seg.idx ? { ...k, easing } : k),
+            };
+          }
           return {
             ...l,
-            keyframes: l.keyframes.map((k, i) =>
-              i === segIdx ? { ...k, easing } : k
-            ),
+            posKeyframes: l.posKeyframes.map((k, i) => i === seg.idx ? { ...k, easing } : k),
           };
         };
         return { ...g, circles: g.circles.map(c => patchLayer(c)) };
@@ -274,8 +283,8 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
   groupId: string; layerId: string; layer: CircleLayer; group: import('../model/types').MetaballGroup;
 }) {
   const frame = currentFrame.value;
-  const kfAtFrame = layer.keyframes.find(k => k.frame === frame);
-  const interpolated = interpolateKeyframes(layer.keyframes, frame);
+  const kfAtFrame = zipChannelsToLegacy(layer).find(k => k.frame === frame);
+  const interpolated = sampleCircle(layer, frame);
   const isOnKeyframe = !!kfAtFrame;
 
   const updateProp = (props: Partial<{ x: number; y: number; radius: number }>) => {
@@ -283,7 +292,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
   };
 
   const deleteKeyframe = () => {
-    if (!kfAtFrame || layer.keyframes.length <= 1) return;
+    if (!kfAtFrame || zipChannelsToLegacy(layer).length <= 1) return;
     const p = project.value;
     project.value = {
       ...p,
@@ -291,7 +300,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
         if (g.id !== groupId) return g;
         const patchLayer = (l: CircleLayer): CircleLayer => {
           if (l.id !== layerId) return l;
-          return { ...l, keyframes: l.keyframes.filter(k => k.frame !== frame) };
+          return { ...l, ...splitLegacyKeyframes(zipChannelsToLegacy(l).filter(k => k.frame !== frame)) };
         };
         return { ...g, circles: g.circles.map(c => patchLayer(c)) };
       }),
@@ -333,7 +342,11 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
         <UIInput label="Y" value={snapToPixel.value ? Math.round(interpolated.y) : interpolated.y} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ y: v })} inline />
       </div>
 
-      <UIInput label="R" value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} inline />
+      {/* Diameter input — the user-facing value is 2× the internal
+          radius (which still drives the metaball math). Keeps storage
+          stable while letting the UI speak in diameter, matching how
+          design tools express "circle size". */}
+      <UIInput label="⌀" value={snapToPixel.value ? Math.round(interpolated.r * 2) : interpolated.r * 2} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v / 2 })} min={10} max={600} inline />
 
       {/* Alignment + Relation editor both live in their own floating
           cards above/around this panel — rendered by RightSidebar from
@@ -569,12 +582,43 @@ export function RelationEditor({ layer, group }: { layer: CircleLayer; group: ty
   const allConnected = otherCircles.length > 0 && otherCircles.every(c => rel.targets.includes(c.id));
   const noneConnected = rel.targets.length === 0;
 
+  // The relations card caps at 40% of the AVAILABLE canvas-area
+  // height (i.e. the stack's containing block), not 40% of the stack's
+  // own content — otherwise a small stack pins this panel to a tiny
+  // value even when there's plenty of room. We measure the stack's
+  // parent and write the cap onto the panel inline. Width also bumps
+  // to 320px when the inner list is overflowing so cramped lists get
+  // breathing room.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const panel = el.closest('.floating-panel--relations') as HTMLElement | null;
+    if (!panel) return;
+    const stack = panel.parentElement as HTMLElement | null;
+    const container = stack?.parentElement as HTMLElement | null;
+    const update = () => {
+      if (container) {
+        const cap = Math.max(120, Math.round(container.clientHeight * 0.4));
+        panel.style.maxHeight = `${cap}px`;
+      }
+      const overflow = el.scrollHeight > el.clientHeight + 1;
+      panel.classList.toggle('is-overflow', overflow);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    if (container) ro.observe(container);
+    return () => { ro.disconnect(); panel.classList.remove('is-overflow'); panel.style.maxHeight = ''; };
+  }, [otherCircles.length]);
+
   return (
     <div
       onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
       onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
+      style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexShrink: 0 }}>
         <div style={sectionLabel}>Connects to</div>
         <div style={{ display: 'flex', gap: '4px' }}>
           <button
@@ -595,7 +639,7 @@ export function RelationEditor({ layer, group }: { layer: CircleLayer; group: ty
           </button>
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+      <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {otherCircles.map(c => {
           const isConnected = rel.targets.includes(c.id);
           return (

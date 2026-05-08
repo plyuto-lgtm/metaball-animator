@@ -195,7 +195,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  padding-right: 6px;
   /* Diagonal 1px stripes — marks the header as a non-track spacer so
      the eye doesn't try to read content there. The pattern is clipped
      to the content-box so the 1px padding stays bare on every edge. */
@@ -279,12 +278,14 @@
 }
 
 .layer-group-header.selected .layer-group-chevron {
-  color: var(--text-bright);
+  color: var(--accent);
   opacity: 1;
 }
-
 .layer-group-header.selected .layer-group-chevron:hover {
-  background: var(--fg-a-06);
+  opacity: 1;
+}
+[data-theme="light"] .layer-group-header.selected .layer-group-chevron {
+  color: var(--text-bright);
 }
 
 .layer-group-header.selected .layer-group-name,
@@ -347,26 +348,31 @@
   border-radius: 3px;
   cursor: pointer;
   opacity: 0.3;
-  transition:
-    opacity var(--dur-press) var(--ease-out),
-    background var(--dur-press) var(--ease-out);
+  position: relative;
+  transition: opacity var(--dur-press) var(--ease-out);
+}
+/* Same invisible hit pad as the layer-item chevron — wider click
+   target without changing the visible glyph or its layout. */
+.layer-group-chevron::before {
+  content: '';
+  position: absolute;
+  inset: -7px -6px;
 }
 
 /* Hovering anywhere on the row lifts the chevron — same affordance as
    showing the delete button on item hover. Direct chevron hover lifts
-   it further. */
-.layer-group-header:hover:not(.selected) .layer-group-chevron {
+   it further. Mirrors the layer-item-chevron pattern so both row
+   types share the same hover feel regardless of selected state. */
+.layer-group-header:hover .layer-group-chevron {
   opacity: 0.5;
 }
 
-.layer-group-header:not(.selected) .layer-group-chevron:hover {
+.layer-group-chevron:hover {
   opacity: 0.65;
-  background: var(--fg-a-06);
 }
 
 .layer-group-chevron:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
   opacity: 0.65;
 }
 
@@ -421,23 +427,30 @@
   border-radius: 3px;
   cursor: pointer;
   opacity: 0.3;
+  position: relative;
   transition:
     opacity var(--dur-press) var(--ease-out),
-    transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1),
-    background var(--dur-press) var(--ease-out);
+    transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* Invisible hit pad — extends the click target outward without
+   affecting layout or shifting the icon. Inset matches the
+   gutter we have around the chevron in the row. */
+.layer-item-chevron::before {
+  content: '';
+  position: absolute;
+  inset: -7px -6px;
 }
 /* Mirror the group-header pattern: row hover lifts the chevron, direct
-   chevron hover lifts it further still. */
+   chevron hover lifts it further still. No background fill — the
+   chevron stays a thin glyph on top of whatever row tint is showing. */
 .layer-item:hover .layer-item-chevron {
   opacity: 0.5;
 }
 .layer-item-chevron:hover {
   opacity: 0.65;
-  background: var(--fg-a-04);
 }
 .layer-item-chevron:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
   opacity: 0.65;
 }
 /* Rotate the icon, not the button — keeps the click target stable. */
@@ -501,7 +514,7 @@
 }
 
 .layer-item.selected.primary .layer-item-chevron:hover {
-  background: var(--accent-hover);
+  opacity: 0.85;
 }
 
 .layer-item.selected:hover {
@@ -557,13 +570,101 @@
    chrome (hover, selection, accent stripe) so selection feedback is
    consistent with the rest of the list. */
 .layer-bridge-item {
-  padding-left: 46px;
+  padding-left: 44px;
   height: 28px;
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  /* Alpha-on-foreground so the row tints under the orange selection
+     wash instead of staying a flat gray patch. */
+  color: var(--fg-a-50);
+  gap: 6px;
 }
+.layer-bridge-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 .layer-bridge-item.primary {
   color: var(--accent);
+}
+
+/* Channel sub-rows — Position + Size, always under each circle layer.
+   Matches the bridge sub-row indent and quiet type; the label sits in
+   uppercase tabular type to read as a system axis rather than a name. */
+.layer-channel-item {
+  padding-left: 44px;
+  height: 28px;
+  font-size: var(--fs-sm);
+  color: var(--fg-a-50);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+/* Right-aligned interpolated-value readout. Muted so it reads as
+   metadata next to the channel label, mono-numbers so the digits
+   stay aligned across rows. */
+.layer-channel-readout {
+  margin-left: auto;
+  font-family: 'DM Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+  color: var(--fg-a-35);
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.layer-channel-item.primary .layer-channel-readout,
+.layer-bridge-item.primary .layer-channel-readout {
+  color: var(--accent);
+  opacity: 0.9;
+}
+/* Bridges sub-header sits at the same depth as Position / Size — it
+   is a disclosure for the bridge rows nested another level below.
+   Only rendered when an item has BRIDGE_GROUP_THRESHOLD (3) or more
+   bridges — fewer than that, the bridges render flat with no header. */
+.layer-bridges-header {
+  padding-left: 44px;
+  height: 28px;
+  font-size: var(--fs-sm);
+  color: var(--fg-a-50);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  gap: 4px;
+}
+.layer-bridges-header .layer-item-chevron {
+  /* Inline disclosure (no button) — line up with the layer-row chevron
+     pyramid by reusing the same width/height/rotation conventions. */
+  margin-right: 2px;
+}
+.layer-bridges-header:hover .layer-item-chevron {
+  opacity: 0.5;
+}
+.layer-bridges-count {
+  margin-left: auto;
+  font-family: 'DM Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+  color: var(--fg-a-35);
+  text-transform: none;
+  letter-spacing: 0;
+}
+/* Bridges nested inside a Bridges group sit one indent deeper than
+   ungrouped bridges so the hierarchy is visible at a glance. */
+.layer-bridge-item.grouped {
+  padding-left: 60px;
+}
+.layer-channel-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.layer-channel-item:hover {
+  background-color: var(--fg-a-04);
+  color: var(--text);
+}
+/* Primary state inherits the .layer-item.selected.primary chrome (stripe
+   + accent fill + accent text). No extra rules needed — the order in
+   the cascade ensures this row reads as the "currently editing" target
+   when its channel is picked. */
+.easing-expanded .layer-channel-item {
+  height: 56px;
 }
 
 /* Sidebar header action buttons — same muted register as the per-layer

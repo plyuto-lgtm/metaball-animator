@@ -140,6 +140,15 @@ export function RightSidebar() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
+      {/* Relations card sits at the top of the stack so the connection
+          context is the first thing the user sees, and is capped at 40%
+          of the stack so it never crowds the inspector below — long
+          relation lists scroll inside the card. */}
+      {relationContext && (
+        <div class="floating-panel floating-panel--relations" style={{ padding: '10px 12px' }}>
+          <RelationEditor layer={relationContext.layer} group={relationContext.group} />
+        </div>
+      )}
       {alignLayerIds && alignLayerIds.length > 0 && (
         <div class="floating-panel" style={{ padding: '10px 12px' }}>
           <AlignmentButtons layerIds={alignLayerIds} />
@@ -158,11 +167,6 @@ export function RightSidebar() {
       {showBridge && (
         <div class="floating-panel">
           <BridgeEditor />
-        </div>
-      )}
-      {relationContext && (
-        <div class="floating-panel" style={{ padding: '10px 12px' }}>
-          <RelationEditor layer={relationContext.layer} group={relationContext.group} />
         </div>
       )}
     </div>

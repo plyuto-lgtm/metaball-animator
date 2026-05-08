@@ -2,11 +2,13 @@ import type { Project } from '../model/types';
 
 /**
  * Export the project as a compact custom JSON format.
- * This stores keyframes + metaball params — requires the metaball renderer to play back.
+ * v3 emits per-channel arrays (`pos` / `size`) so the position and
+ * radius timelines round-trip independently. v2 readers fall back to
+ * the legacy `keyframes` field via the migration helper on import.
  */
 export function exportCustomJSON(proj: Project): string {
   const data = {
-    version: 2,
+    version: 3,
     name: proj.name,
     fps: proj.fps,
     duration: proj.duration,
@@ -19,10 +21,14 @@ export function exportCustomJSON(proj: Project): string {
       circles: g.circles.map(c => ({
         id: c.id,
         name: c.name,
-        keyframes: c.keyframes.map(kf => ({
+        pos: c.posKeyframes.map(kf => ({
           f: kf.frame,
           x: round(kf.x),
           y: round(kf.y),
+          e: serializeEasing(kf.easing),
+        })),
+        size: c.sizeKeyframes.map(kf => ({
+          f: kf.frame,
           r: round(kf.radius),
           e: serializeEasing(kf.easing),
         })),

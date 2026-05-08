@@ -202,6 +202,32 @@
   overflow: visible;
 }
 
+/* Relations card at the top of the stack — capped so a long
+   "Connects to" list never starves the inspector below. The
+   max-height itself is set inline by RelationEditor against the
+   stack's containing block so the cap reads from the available
+   canvas-area height, not from the stack's own (content-driven)
+   height. The inner list scrolls; everything else stays put. */
+.floating-panel--relations {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+  /* Width animates so widen/restore reads as a smooth response to
+     content changing, not a layout jump. */
+  transition: width var(--dur-base) var(--ease-out);
+}
+/* When the relation list has more items than the 40% cap can show,
+   widen the card so visible items have more room and fewer get
+   pushed into the scroll buffer. The card breaks out of the stack's
+   240px width — anchor on the right (since the stack itself is
+   right-anchored) so the extra width grows leftward, not over the
+   right canvas edge. */
+.floating-panel--relations.is-overflow {
+  width: 320px;
+  align-self: flex-end;
+}
+
 .floating-panel::-webkit-scrollbar {
   display: none;
 }
