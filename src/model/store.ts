@@ -1,8 +1,36 @@
 import { signal, computed } from '@preact/signals';
 import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, BridgeKeyframe, CircleLayer, EasingConfig } from './types';
-import { DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, bridgePairKey, nextGroupColor, uid } from './types';
-import { interpolateKeyframes, interpolateBridge } from '../engine/interpolation';
+import {
+  DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, bridgePairKey, nextGroupColor, uid,
+  splitLegacyKeyframes, zipChannelsToLegacy, applyLegacyKeyframes, migrateCircleLayer,
+} from './types';
+import { sampleCircle, interpolateBridge } from '../engine/interpolation';
 import { pushSnapshot } from './history';
+
+/** Zip a layer's two channel timelines into the legacy combined shape.
+ *  Most store actions still operate on the combined shape — they read via
+ *  this helper, mutate, then write back via `setLayerKeyframes` so both
+ *  channels stay in lockstep. New per-channel actions write directly to
+ *  `posKeyframes` / `sizeKeyframes`. */
+function getLayerKeyframes(layer: CircleLayer): Keyframe[] {
+  return zipChannelsToLegacy(layer);
+}
+
+/** Replace both channels from a combined-keyframe array. */
+function setLayerKeyframes(layer: CircleLayer, kfs: Keyframe[]): CircleLayer {
+  return applyLegacyKeyframes(layer, kfs);
+}
+
+function interpolateKeyframes(kfs: Keyframe[], frame: number): CircleState {
+  // Reconstruct the legacy single-array sampler from the channel-aware
+  // primitives. Only used inside the store for "what's the current value"
+  // probes — frame rendering goes through `sampleCircle` directly.
+  const { posKeyframes, sizeKeyframes } = splitLegacyKeyframes(kfs);
+  return sampleCircle(
+    { posKeyframes, sizeKeyframes } as CircleLayer,
+    frame,
+  );
+}
 
 // ─── Core Signals ───
 
@@ -16,16 +44,38 @@ export const selectedGroupId = signal<string | null>(null);
 export const selectedLayerId = signal<string | null>(null);
 export const selectedKeyframeIds = signal<Set<string>>(new Set());
 
-// Selected segment: the keyframe index whose easing controls the segment AFTER it
-// e.g. selectedSegment = 0 means the segment from keyframe[0] to keyframe[1]
-export const selectedSegmentIdx = signal<number | null>(null);
+/** Selected segment — the keyframe index whose easing controls the segment
+ *  AFTER it, plus the channel that segment belongs to. Position and Size
+ *  are independent timelines, so the segment between kf[0] and kf[1] in
+ *  Position is a different selectable thing from the same indices in Size. */
+export type Channel = 'pos' | 'size';
+export const selectedSegmentIdx = signal<{ idx: number; channel: Channel } | null>(null);
+
+/** Which channel sub-row owns the current focus — set whenever a kf or
+ *  segment is single-clicked, so the sidebar can highlight that row
+ *  alone instead of the parent Item row. Cleared when the user picks a
+ *  layer at the header level (no specific kf in mind) or starts a new
+ *  unrelated selection. */
+export const selectedChannel = signal<Channel | null>(null);
 
 // Multi-selection (shift-click and box-select). Keys are compound strings
-// `layerId:index` so selections can span multiple layers/groups.
+// `layerId:channel:index` so selections span multiple layers AND can hold
+// the same index on different channels (Position vs Size).
 export const selectedMultiKeyframes = signal<Set<string>>(new Set());
 export const selectedMultiSegments = signal<Set<string>>(new Set());
-export const kfKey = (layerId: string, kfIdx: number): string => `${layerId}:${kfIdx}`;
-export const segKey = (layerId: string, segIdx: number): string => `${layerId}:${segIdx}`;
+export const kfKey = (layerId: string, channel: Channel, kfIdx: number): string => `${layerId}:${channel}:${kfIdx}`;
+export const segKey = (layerId: string, channel: Channel, segIdx: number): string => `${layerId}:${channel}:${segIdx}`;
+/** Inverse of `kfKey` / `segKey` — splits the compound key into parts so
+ *  consumers don't reinvent string indexing each time. */
+export function parseChannelKey(key: string): { layerId: string; channel: Channel; idx: number } {
+  const i = key.lastIndexOf(':');
+  const j = key.lastIndexOf(':', i - 1);
+  return {
+    layerId: key.slice(0, j),
+    channel: key.slice(j + 1, i) as Channel,
+    idx: parseInt(key.slice(i + 1), 10),
+  };
+}
 
 /** Multi-layer selection — circle IDs picked up via shift+click in the
  *  layer sidebar or on the canvas. Can span multiple groups. Powers the
@@ -47,21 +97,20 @@ export const effectiveMultiLayers = computed<Set<string>>(() => {
   const kfs = selectedMultiKeyframes.value;
   if (kfs.size === 0) return direct;
 
-  // Group selected-kf indices by layerId.
-  const byLayer = new Map<string, Set<number>>();
+  // Promote any layer that has at least one selected kf in either
+  // channel — the alignment rail uses this to know which layers
+  // participate, and a Position-only or Size-only selection counts.
+  const byLayer = new Set<string>();
   for (const key of kfs) {
-    const [lid, idxStr] = key.split(':');
-    let s = byLayer.get(lid);
-    if (!s) { s = new Set(); byLayer.set(lid, s); }
-    s.add(parseInt(idxStr, 10));
+    const { layerId } = parseChannelKey(key);
+    byLayer.add(layerId);
   }
 
   const out = new Set(direct);
   const p = project.value;
   for (const g of p.groups) {
     for (const l of g.circles) {
-      const s = byLayer.get(l.id);
-      if (!s || s.size === 0) continue;
+      if (!byLayer.has(l.id)) continue;
       // Any selected keyframe on the layer promotes it to multi-selected.
       // The alignment rail / per-kf alignment use this to know which
       // layers' keyframes should participate.
@@ -77,6 +126,7 @@ export function clearMultiSelection(): void {
   if (selectedMultiLayers.value.size) selectedMultiLayers.value = new Set();
   if (selectedMultiBridgeKeyframes.value.size) selectedMultiBridgeKeyframes.value = new Set();
   if (selectedMultiBridgeSegments.value.size) selectedMultiBridgeSegments.value = new Set();
+  if (selectedChannel.value !== null) selectedChannel.value = null;
 }
 
 /** Toggle a layer in the multi-layer set. Also updates the single-layer
@@ -113,31 +163,76 @@ export function toggleMultiLayer(groupId: string, layerId: string): void {
 // (see types.ts). UI state — which layers' bridge sub-rows are open, and
 // which bridge is currently selected — is held below.
 
-/** Layers whose bridge sub-rows are shown in the sidebar.
- *  Key = `groupId:layerId`. Only layers with at least one connection get a
- *  toggle, so the set never contains entries without bridges. */
-export const expandedBridges = signal<Set<string>>(new Set());
+/** Layers whose entire sub-row stack is shown in the sidebar — Position
+ *  + Size + bridges (or a "Bridges" header + bridges when the layer has
+ *  3+ targets, see `collapsedBridgeGroups`). Default-empty meaning
+ *  "expanded for all" — see `isItemExpanded` which inverts the lookup.
+ *  Tracked as a "collapsed" set so brand-new items appear expanded
+ *  without seeding the set. */
+export const collapsedItems = signal<Set<string>>(new Set());
 
-const layerBridgesKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
+const itemKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
 
-export function isLayerBridgesExpanded(groupId: string, layerId: string): boolean {
-  return expandedBridges.value.has(layerBridgesKey(groupId, layerId));
+export function isItemExpanded(groupId: string, layerId: string): boolean {
+  return !collapsedItems.value.has(itemKey(groupId, layerId));
 }
 
-export function toggleLayerBridgesExpanded(groupId: string, layerId: string): void {
-  const k = layerBridgesKey(groupId, layerId);
-  const next = new Set(expandedBridges.value);
+export function toggleItemExpanded(groupId: string, layerId: string): void {
+  const k = itemKey(groupId, layerId);
+  const next = new Set(collapsedItems.value);
   if (next.has(k)) next.delete(k); else next.add(k);
-  expandedBridges.value = next;
+  collapsedItems.value = next;
+  autoToggleStateForExpandKfs.value = null;
+}
+
+/** Layers whose grouped bridge sub-stack (3+ bridges → "Bridges" header
+ *  + children) is collapsed. Default-empty: when a layer first crosses
+ *  the grouping threshold the bridges read as expanded so the user can
+ *  see what's there. Only applies when a layer has BRIDGE_GROUP_THRESHOLD
+ *  or more targets — fewer than that, bridges render flat under the
+ *  item with no header at all. */
+export const collapsedBridgeGroups = signal<Set<string>>(new Set());
+
+/** When a layer has this many bridges or more, they get wrapped in a
+ *  collapsible "Bridges" group instead of rendering flat. Below this,
+ *  the header would be more chrome than the rows it summarizes. */
+export const BRIDGE_GROUP_THRESHOLD = 3;
+
+const bridgeGroupKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
+
+export function isBridgeGroupExpanded(groupId: string, layerId: string): boolean {
+  return !collapsedBridgeGroups.value.has(bridgeGroupKey(groupId, layerId));
+}
+
+export function toggleBridgeGroupExpanded(groupId: string, layerId: string): void {
+  const k = bridgeGroupKey(groupId, layerId);
+  const next = new Set(collapsedBridgeGroups.value);
+  if (next.has(k)) next.delete(k); else next.add(k);
+  collapsedBridgeGroups.value = next;
   // Manual toggle invalidates the header expand-with-kfs state machine.
   autoToggleStateForExpandKfs.value = null;
+}
+
+/** Global show/hide for bridge rows in the sidebar and timeline.
+ *  Independent of per-layer expand state — flipping this off hides
+ *  every bridge row everywhere without disturbing whichever ones the
+ *  user had expanded. Doesn't change project data; it's purely a
+ *  view filter. */
+export const bridgesVisible = signal<boolean>(true);
+
+export function toggleBridgesVisible(): void {
+  bridgesVisible.value = !bridgesVisible.value;
 }
 
 /** The currently-selected bridge identity. `groupId` + `pairKey` uniquely
  *  identifies the bridge across the whole project. Mutually exclusive
  *  with single-layer/segment selection — selecting a bridge clears those
  *  and vice-versa, so the inspector always knows what to show. */
-export const selectedBridge = signal<{ groupId: string; pairKey: string } | null>(null);
+/** A bridge connects two circles, so the same `pairKey` shows up under
+ *  both endpoint items in the sidebar. `layerId` records which side the
+ *  user actually clicked, so the selection chrome lights up only the
+ *  owning row — the other endpoint stays neutral. */
+export const selectedBridge = signal<{ groupId: string; pairKey: string; layerId: string } | null>(null);
 
 /** Bridge segment selection — mirrors `selectedSegmentIdx` for layers.
  *  `idx` is the index of the segment's start kf in `group.bridges[pairKey]`.
@@ -176,29 +271,37 @@ export function expandAllWithKeyframes(): void {
   const p = project.value;
   // Clear group-level intent so every group is visually expanded.
   collapsedGroups.value = new Set();
-  // Build the expanded-bridges set from layers whose pair-timelines hold
-  // any keyframes. Layers with no animated bridges stay closed so the
-  // sidebar isn't pointlessly tall.
-  const next = new Set<string>();
+  // Bridge-group state is inverted (collapsed-set), so "expand" means
+  // we add to the collapsed set ONLY layers whose grouped bridges have
+  // no animated content. Layers below the grouping threshold ignore
+  // this set entirely.
+  const nextCollapsed = new Set<string>();
   for (const g of p.groups) {
-    if (!g.bridges) continue;
     for (const layer of g.circles) {
       const targets = layer.relation.targets.filter(tid => g.circles.some(c => c.id === tid));
+      if (targets.length < BRIDGE_GROUP_THRESHOLD) continue;
       const hasAnimated = targets.some(tid => {
         const pkey = bridgePairKey(layer.id, tid);
         return (g.bridges?.[pkey] ?? []).length > 0;
       });
-      if (hasAnimated) next.add(`${g.id}:${layer.id}`);
+      if (!hasAnimated) nextCollapsed.add(`${g.id}:${layer.id}`);
     }
   }
-  expandedBridges.value = next;
+  collapsedBridgeGroups.value = nextCollapsed;
   autoToggleStateForExpandKfs.value = 'expanded';
 }
 
 export function collapseAll(): void {
   const p = project.value;
   collapsedGroups.value = new Set(p.groups.map(g => g.id));
-  expandedBridges.value = new Set();
+  // Mark every layer's bridge-group as collapsed so the next expand is
+  // a clean toggle. Layers below the threshold won't render a header
+  // either way; the entry just sits inert until they grow.
+  const allLayerKeys = new Set<string>();
+  for (const g of p.groups) for (const layer of g.circles) {
+    allLayerKeys.add(`${g.id}:${layer.id}`);
+  }
+  collapsedBridgeGroups.value = allLayerKeys;
   // Clear focus so a previously-selected group doesn't force-open one.
   selectedGroupId.value = null;
   selectedLayerId.value = null;
@@ -215,7 +318,7 @@ export function toggleExpandWithKeyframes(): void {
 }
 
 
-export function selectBridge(groupId: string, pairKey: string): void {
+export function selectBridge(groupId: string, pairKey: string, layerId: string): void {
   // Selecting a bridge clears the layer-level single selection so the
   // inspector switches cleanly to the bridge panel.
   clearMultiSelection();
@@ -225,10 +328,10 @@ export function selectBridge(groupId: string, pairKey: string): void {
   // Reset bridge segment focus when switching bridges so the inspector
   // doesn't carry over the prior bridge's segment idx.
   const prev = selectedBridge.value;
-  if (!prev || prev.groupId !== groupId || prev.pairKey !== pairKey) {
+  if (!prev || prev.groupId !== groupId || prev.pairKey !== pairKey || prev.layerId !== layerId) {
     selectedBridgeSegmentIdx.value = null;
   }
-  selectedBridge.value = { groupId, pairKey };
+  selectedBridge.value = { groupId, pairKey, layerId };
 }
 
 /** Update the frame of a bridge keyframe by index. Mirrors layer kf drag. */
@@ -407,18 +510,11 @@ export const frameStates = computed<GroupState[]>(() => {
 
   return p.groups.map(g => ({
     groupId: g.id,
-    circles: g.circles.map(c => interpolateCircle(c.keyframes, frame)),
+    circles: g.circles.map(c => sampleCircle(c, frame)),
     connection: g.connection,
     visible: g.visible && g.circles.every(c => c.visible),
   }));
 });
-
-function interpolateCircle(keyframes: Keyframe[], frame: number): CircleState {
-  if (keyframes.length === 0) {
-    return { x: 0, y: 0, r: 50 };
-  }
-  return interpolateKeyframes(keyframes, frame);
-}
 
 // ─── Actions ───
 
@@ -453,39 +549,42 @@ export function createDefaultProject(): Project {
     bezier: [0.6, 0, 0.4, 1],
   });
 
+  const seed = (kfs: Keyframe[]): Pick<CircleLayer, 'posKeyframes' | 'sizeKeyframes'> =>
+    splitLegacyKeyframes(kfs);
+
   // Item A — hub, immobile.
-  g.circles[0].keyframes = [
+  Object.assign(g.circles[0], seed([
     { frame: 0, x: 400, y: 300, radius: 80, easing: easeIO() },
-  ];
+  ]));
   // Item B — drops down then returns. Spring-in, ease into hold, snap
   // back through the bezier on the return segment.
-  g.circles[1].keyframes = [
+  Object.assign(g.circles[1], seed([
     { frame: 0,  x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 60, x: 400, y: 470, radius: 56, easing: easeIO() },
     { frame: 75, x: 400, y: 470, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
   // Item C — slides left then returns.
-  g.circles[2].keyframes = [
+  Object.assign(g.circles[2], seed([
     { frame: 5,  x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 65, x: 230, y: 300, radius: 56, easing: easeIO() },
     { frame: 75, x: 230, y: 300, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
   // Item D — slides right then returns.
-  g.circles[3].keyframes = [
+  Object.assign(g.circles[3], seed([
     { frame: 10, x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 70, x: 570, y: 300, radius: 56, easing: easeIO() },
     { frame: 75, x: 570, y: 300, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
   // Item E — rises up then returns. Tightest cascade: no separate hold
   // beat, the apex bezier directly chains into the snap-back ease.
-  g.circles[4].keyframes = [
+  Object.assign(g.circles[4], seed([
     { frame: 15, x: 400, y: 300, radius: 56, easing: spring() },
     { frame: 75, x: 400, y: 130, radius: 56, easing: inOut() },
     { frame: 90, x: 400, y: 300, radius: 56, easing: easeIO() },
-  ];
+  ]));
 
   // Hub-and-spoke topology: A connects to each outer ball; each outer
   // ball connects only back to A. Overrides the chain wiring that
@@ -517,14 +616,18 @@ export function createGroup(
   // insertion order: i ↔ i+1 for every adjacent pair. Endpoints get
   // one connection; interior circles get two. Users can opt into a
   // full mesh via the "Select all" control in the relation editor.
-  const circles = positions.map((pos, i) => ({
-    id: uid(),
-    name: `Item ${String.fromCharCode(65 + i)}`,
-    keyframes: [{ frame: 0, x: pos.x, y: pos.y, radius: pos.r, easing: { ...DEFAULT_EASING } }],
-    visible: true,
-    locked: false,
-    relation: { targets: [] as string[] },
-  }));
+  const circles: CircleLayer[] = positions.map((pos, i) => {
+    const easing: EasingConfig = { ...DEFAULT_EASING };
+    return {
+      id: uid(),
+      name: `Item ${String.fromCharCode(65 + i)}`,
+      posKeyframes: [{ frame: 0, x: pos.x, y: pos.y, easing }],
+      sizeKeyframes: [{ frame: 0, radius: pos.r, easing }],
+      visible: true,
+      locked: false,
+      relation: { targets: [] as string[] },
+    };
+  });
   for (let i = 0; i < circles.length; i++) {
     const t: string[] = [];
     if (i > 0) t.push(circles[i - 1].id);
@@ -582,7 +685,7 @@ export function setProjectFps(newFps: number): void {
         // Rescale + dedupe by frame. Sort first so "keep first" keeps the
         // earliest keyframe on each collided index, which matches the
         // original ordering after rescale.
-        const rescaled = l.keyframes
+        const rescaled = getLayerKeyframes(l)
           .map(k => ({ ...k, frame: scale(k.frame) }))
           .sort((a, b) => a.frame - b.frame);
         const seen = new Set<number>();
@@ -592,7 +695,7 @@ export function setProjectFps(newFps: number): void {
           seen.add(k.frame);
           kept.push(k);
         }
-        return { ...l, keyframes: kept };
+        return { ...l, ...splitLegacyKeyframes(kept) };
       }),
     })),
   };
@@ -639,7 +742,8 @@ export function addCircleToGroup(groupId: string): void {
     groups: p.groups.map(g => {
       if (g.id !== groupId) return g;
       const last = g.circles[g.circles.length - 1];
-      const lastKf = last.keyframes[0];
+      const lastPos = last.posKeyframes[0] ?? { frame: 0, x: 0, y: 0, easing: { ...DEFAULT_EASING } };
+      const lastSize = last.sizeKeyframes[0] ?? { frame: 0, radius: 50, easing: { ...DEFAULT_EASING } };
       const letter = String.fromCharCode(65 + g.circles.length);
       const newId = uid();
       // Chain default: new circle connects only to the previously
@@ -648,13 +752,8 @@ export function addCircleToGroup(groupId: string): void {
       const newCircle: CircleLayer = {
         id: newId,
         name: `Item ${letter}`,
-        keyframes: [{
-          frame: 0,
-          x: lastKf.x + 150,
-          y: lastKf.y,
-          radius: lastKf.radius * 0.8,
-          easing: { ...DEFAULT_EASING },
-        }],
+        posKeyframes: [{ frame: 0, x: lastPos.x + 150, y: lastPos.y, easing: { ...DEFAULT_EASING } }],
+        sizeKeyframes: [{ frame: 0, radius: lastSize.radius * 0.8, easing: { ...DEFAULT_EASING } }],
         visible: true,
         locked: false,
         relation: { targets: [last.id] },
@@ -720,16 +819,18 @@ export function setKeyframesAtCurrentFrameBatch(
         if (!u) return l;
         const nx = snapped ? Math.round(u.x) : u.x;
         const ny = snapped ? Math.round(u.y) : u.y;
-        const kfs = [...l.keyframes];
-        const i = kfs.findIndex(k => k.frame === frame);
-        if (i >= 0) {
-          kfs[i] = { ...kfs[i], x: nx, y: ny };
-        } else {
-          const cur = interpolateKeyframes(l.keyframes, frame);
-          kfs.push({ frame, x: nx, y: ny, radius: cur.r, easing: { ...DEFAULT_EASING } });
-          kfs.sort((a, b) => a.frame - b.frame);
+        // Multi-drag is a position-only mutation — only the Position
+        // channel gets a kf written. Size stays untouched.
+        const idx = l.posKeyframes.findIndex(k => k.frame === frame);
+        if (idx >= 0) {
+          return {
+            ...l,
+            posKeyframes: l.posKeyframes.map((k, i) => i === idx ? { ...k, x: nx, y: ny } : k),
+          };
         }
-        return { ...l, keyframes: kfs };
+        const arr = [...l.posKeyframes, { frame, x: nx, y: ny, easing: { ...DEFAULT_EASING } }];
+        arr.sort((a, b) => a.frame - b.frame);
+        return { ...l, posKeyframes: arr };
       }),
     })),
   };
@@ -751,6 +852,9 @@ export function setKeyframeAtCurrentFrame(
     if (props.radius !== undefined) props.radius = Math.round(props.radius);
   }
 
+  const writePos = props.x !== undefined || props.y !== undefined;
+  const writeSize = props.radius !== undefined;
+
   const p = project.value;
   const frame = currentFrame.value;
 
@@ -758,23 +862,49 @@ export function setKeyframeAtCurrentFrame(
     const updateLayer = (layer: CircleLayer) => {
       if (layer.id !== layerId) return layer;
 
-      const kfs = [...layer.keyframes];
-      const existingIdx = kfs.findIndex(k => k.frame === frame);
+      let next = layer;
 
-      if (existingIdx >= 0) {
-        kfs[existingIdx] = { ...kfs[existingIdx], ...props };
-      } else {
-        const current = interpolateKeyframes(kfs, frame);
-        kfs.push({
-          frame,
-          x: props.x ?? current.x,
-          y: props.y ?? current.y,
-          radius: props.radius ?? current.r,
-          easing: { ...DEFAULT_EASING },
-        });
-        kfs.sort((a, b) => a.frame - b.frame);
+      // Position channel: only touched when x/y is part of the write,
+      // so a canvas drag never silently stamps a Size keyframe (and a
+      // Radius slider never stamps a Position keyframe).
+      if (writePos) {
+        const cur = sampleCircle(next, frame);
+        const idx = next.posKeyframes.findIndex(k => k.frame === frame);
+        const nx = props.x ?? cur.x;
+        const ny = props.y ?? cur.y;
+        if (idx >= 0) {
+          next = {
+            ...next,
+            posKeyframes: next.posKeyframes.map((k, i) =>
+              i === idx ? { ...k, x: nx, y: ny } : k
+            ),
+          };
+        } else {
+          const arr = [...next.posKeyframes, { frame, x: nx, y: ny, easing: { ...DEFAULT_EASING } }];
+          arr.sort((a, b) => a.frame - b.frame);
+          next = { ...next, posKeyframes: arr };
+        }
       }
-      return { ...layer, keyframes: kfs };
+
+      if (writeSize) {
+        const cur = sampleCircle(next, frame);
+        const idx = next.sizeKeyframes.findIndex(k => k.frame === frame);
+        const r = props.radius ?? cur.r;
+        if (idx >= 0) {
+          next = {
+            ...next,
+            sizeKeyframes: next.sizeKeyframes.map((k, i) =>
+              i === idx ? { ...k, radius: r } : k
+            ),
+          };
+        } else {
+          const arr = [...next.sizeKeyframes, { frame, radius: r, easing: { ...DEFAULT_EASING } }];
+          arr.sort((a, b) => a.frame - b.frame);
+          next = { ...next, sizeKeyframes: arr };
+        }
+      }
+
+      return next;
     };
 
     return { ...g, circles: g.circles.map(c => updateLayer(c)) };
@@ -783,35 +913,72 @@ export function setKeyframeAtCurrentFrame(
   project.value = { ...p, groups };
 }
 
-/** Stamp current interpolated values as a keyframe for the selected layer (or all layers in selected group) */
+/** Stamp current interpolated values as a keyframe at the active focus.
+ *  Channel-aware:
+ *    • Bridge selected → adds a kf to that bridge's timeline only.
+ *    • Channel = pos    → adds a kf only to `posKeyframes`.
+ *    • Channel = size   → adds a kf only to `sizeKeyframes`.
+ *    • Channel = null   → Item header focus, adds to BOTH channels at
+ *                          the same frame (full snapshot at this point).
+ *  No-ops on duplicate frames per channel — pressing Add at a frame that
+ *  already has a kf in the active channel stays idempotent. */
 export function addKeyframeAtCurrentFrame(): void {
   const p = project.value;
   const frame = currentFrame.value;
   const groupId = selectedGroupId.value;
   if (!groupId) return;
 
+  // Bridge is its own selection — fall through to the bridge add path.
+  const sb = selectedBridge.value;
+  if (sb && sb.groupId === groupId) {
+    const grp = p.groups.find(g => g.id === sb.groupId);
+    if (grp) {
+      const cur = getBridgeProgressAtCurrentFrame(grp, sb.pairKey);
+      setBridgeProgressAtCurrentFrame(sb.groupId, sb.pairKey, cur);
+    }
+    return;
+  }
+
+  const layerId = selectedLayerId.value;
+  const channel = selectedChannel.value;
   pushSnapshot();
 
+  const snapped = snapToPixel.value;
   const groups = p.groups.map(g => {
     if (g.id !== groupId) return g;
-    const layerId = selectedLayerId.value;
 
     const circles = g.circles.map(layer => {
       if (layerId && layer.id !== layerId) return layer;
-      const kfs = [...layer.keyframes];
-      const alreadyExists = kfs.some(k => k.frame === frame);
-      if (alreadyExists) return layer;
-      const current = interpolateKeyframes(kfs, frame);
-      const snapped = snapToPixel.value;
-      kfs.push({
-        frame,
-        x: snapped ? Math.round(current.x) : current.x,
-        y: snapped ? Math.round(current.y) : current.y,
-        radius: snapped ? Math.round(current.r) : current.r,
-        easing: { ...DEFAULT_EASING },
-      });
-      kfs.sort((a, b) => a.frame - b.frame);
-      return { ...layer, keyframes: kfs };
+      // Sample the layer's interpolated state at the current frame —
+      // adding a kf inside a segment splits it WITHOUT changing the
+      // visible animation: the new kf carries the value the curve was
+      // already passing through at that frame. The same kf can later
+      // be dragged to alter the curve.
+      const cur = sampleCircle(layer, frame);
+
+      let nextLayer = layer;
+      if (channel === null || channel === 'pos') {
+        if (!nextLayer.posKeyframes.some(k => k.frame === frame)) {
+          const kfs = [...nextLayer.posKeyframes, {
+            frame,
+            x: snapped ? Math.round(cur.x) : cur.x,
+            y: snapped ? Math.round(cur.y) : cur.y,
+            easing: { ...DEFAULT_EASING },
+          }].sort((a, b) => a.frame - b.frame);
+          nextLayer = { ...nextLayer, posKeyframes: kfs };
+        }
+      }
+      if (channel === null || channel === 'size') {
+        if (!nextLayer.sizeKeyframes.some(k => k.frame === frame)) {
+          const kfs = [...nextLayer.sizeKeyframes, {
+            frame,
+            radius: snapped ? Math.round(cur.r) : cur.r,
+            easing: { ...DEFAULT_EASING },
+          }].sort((a, b) => a.frame - b.frame);
+          nextLayer = { ...nextLayer, sizeKeyframes: kfs };
+        }
+      }
+      return nextLayer;
     });
 
     return { ...g, circles };
@@ -840,13 +1007,15 @@ export function setDuration(frames: number): void {
 
 // ─── Keyboard Nudging (arrow keys on canvas) ───
 
-/** Swap the start and end keyframes of the selected segment — same frame
- *  positions and easing, but x/y/radius swapped. Effectively reverses the
- *  animation direction across that segment. */
+/** Swap the start and end keyframes of the selected segment — keeps frame
+ *  positions and easing, swaps the channel-specific values (x/y for a
+ *  Position segment; radius for a Size segment). Effectively reverses the
+ *  animation direction across that segment, on the active channel only. */
 export function flipSelectedSegment(): boolean {
-  const segIdx = selectedSegmentIdx.value;
+  const seg = selectedSegmentIdx.value;
   const layerId = selectedLayerId.value;
-  if (segIdx === null || !layerId) return false;
+  if (seg === null || !layerId) return false;
+  const { idx: segIdx, channel } = seg;
 
   const p = project.value;
   let groupId: string | undefined;
@@ -857,8 +1026,9 @@ export function flipSelectedSegment(): boolean {
   }
   if (!layer || !groupId) return false;
 
-  const a = layer.keyframes[segIdx];
-  const b = layer.keyframes[segIdx + 1];
+  const arr = channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+  const a = arr[segIdx];
+  const b = arr[segIdx + 1];
   if (!a || !b) return false;
 
   pushSnapshot();
@@ -871,12 +1041,28 @@ export function flipSelectedSegment(): boolean {
         ...g,
         circles: g.circles.map(l => {
           if (l.id !== layerId) return l;
-          const kfs = l.keyframes.map((k, i) => {
-            if (i === segIdx) return { ...k, x: b.x, y: b.y, radius: b.radius };
-            if (i === segIdx + 1) return { ...k, x: a.x, y: a.y, radius: a.radius };
-            return k;
-          });
-          return { ...l, keyframes: kfs };
+          if (channel === 'size') {
+            const sb = b as typeof l.sizeKeyframes[number];
+            const sa = a as typeof l.sizeKeyframes[number];
+            return {
+              ...l,
+              sizeKeyframes: l.sizeKeyframes.map((k, i) => {
+                if (i === segIdx)     return { ...k, radius: sb.radius };
+                if (i === segIdx + 1) return { ...k, radius: sa.radius };
+                return k;
+              }),
+            };
+          }
+          const pb = b as typeof l.posKeyframes[number];
+          const pa = a as typeof l.posKeyframes[number];
+          return {
+            ...l,
+            posKeyframes: l.posKeyframes.map((k, i) => {
+              if (i === segIdx)     return { ...k, x: pb.x, y: pb.y };
+              if (i === segIdx + 1) return { ...k, x: pa.x, y: pa.y };
+              return k;
+            }),
+          };
         }),
       };
     }),
@@ -914,26 +1100,29 @@ export function getSelectedSegmentEasings(): EasingConfig[] {
   const layerById = new Map<string, CircleLayer>();
   for (const g of p.groups) for (const l of g.circles) layerById.set(l.id, l);
   for (const key of segs) {
-    const [layerId, idxStr] = key.split(':');
+    const { layerId, channel, idx } = parseChannelKey(key);
     const l = layerById.get(layerId);
     if (!l) continue;
-    const kf = l.keyframes[parseInt(idxStr, 10)];
+    const arr = channel === 'size' ? l.sizeKeyframes : l.posKeyframes;
+    const kf = arr[idx];
     if (kf) out.push(kf.easing);
   }
   return out;
 }
 
 /** Apply one easing to every multi-selected segment. Single snapshot so
- *  undo restores the prior heterogeneous state in one step. */
+ *  undo restores the prior heterogeneous state in one step. The selection
+ *  carries channel tags, so a Position segment and a Size segment in the
+ *  same set update only their own channel. */
 export function applyEasingToSelectedSegments(easing: EasingConfig): void {
   const segs = selectedMultiSegments.value;
   if (segs.size === 0) return;
-  const byLayer = new Map<string, Set<number>>();
+  const byLayer = new Map<string, { pos: Set<number>; size: Set<number> }>();
   for (const key of segs) {
-    const [layerId, idxStr] = key.split(':');
+    const { layerId, channel, idx } = parseChannelKey(key);
     let s = byLayer.get(layerId);
-    if (!s) { s = new Set(); byLayer.set(layerId, s); }
-    s.add(parseInt(idxStr, 10));
+    if (!s) { s = { pos: new Set(), size: new Set() }; byLayer.set(layerId, s); }
+    (channel === 'size' ? s.size : s.pos).add(idx);
   }
   pushSnapshot();
   const p = project.value;
@@ -942,11 +1131,12 @@ export function applyEasingToSelectedSegments(easing: EasingConfig): void {
     groups: p.groups.map(g => ({
       ...g,
       circles: g.circles.map(l => {
-        const idxs = byLayer.get(l.id);
-        if (!idxs) return l;
+        const sets = byLayer.get(l.id);
+        if (!sets) return l;
         return {
           ...l,
-          keyframes: l.keyframes.map((k, i) => idxs.has(i) ? { ...k, easing } : k),
+          posKeyframes:  l.posKeyframes.map((k, i)  => sets.pos.has(i)  ? { ...k, easing } : k),
+          sizeKeyframes: l.sizeKeyframes.map((k, i) => sets.size.has(i) ? { ...k, easing } : k),
         };
       }),
     })),
@@ -965,10 +1155,9 @@ export const effectiveMultiKeyframes = computed<Set<string>>(() => {
   const segs = selectedMultiSegments.value;
   if (segs.size === 0) return out;
   for (const key of segs) {
-    const [lid, idxStr] = key.split(':');
-    const segIdx = parseInt(idxStr, 10);
-    out.add(kfKey(lid, segIdx));
-    out.add(kfKey(lid, segIdx + 1));
+    const { layerId, channel, idx } = parseChannelKey(key);
+    out.add(kfKey(layerId, channel, idx));
+    out.add(kfKey(layerId, channel, idx + 1));
   }
   return out;
 });
@@ -1000,11 +1189,11 @@ export function staggerSelectedKeyframes(gap: number): boolean {
   if (!Number.isFinite(gap)) return false;
   const p = project.value;
 
-  type Target = { layerId: string; kfIdx: number };
+  type Target = { layerId: string; channel: Channel; kfIdx: number };
   const targets: Target[] = [];
   for (const key of effectiveMultiKeyframes.value) {
-    const [lid, idxStr] = key.split(':');
-    targets.push({ layerId: lid, kfIdx: parseInt(idxStr, 10) });
+    const { layerId, channel, idx } = parseChannelKey(key);
+    targets.push({ layerId, channel, kfIdx: idx });
   }
   if (targets.length < 2) return false;
 
@@ -1021,7 +1210,8 @@ export function staggerSelectedKeyframes(gap: number): boolean {
   for (const t of targets) {
     const layer = layerById.get(t.layerId);
     if (!layer) continue;
-    const kf = layer.keyframes[t.kfIdx];
+    const arr = t.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+    const kf = arr[t.kfIdx];
     if (!kf) continue;
     resolved.push({ ...t, frame: kf.frame, layerOrder: layerOrder.get(t.layerId) ?? 0 });
   }
@@ -1031,33 +1221,40 @@ export function staggerSelectedKeyframes(gap: number): boolean {
   const anchor = resolved[0].frame;
   const dur = p.duration;
 
-  // layerId → (originalKfIdx → newFrame)
-  const moves = new Map<string, Map<number, number>>();
+  // layerId → channel → (originalKfIdx → newFrame). Channels stay
+  // independent so dedupe-on-collision happens within a channel only.
+  const moves = new Map<string, { pos: Map<number, number>; size: Map<number, number> }>();
   resolved.forEach((r, i) => {
     const target = Math.max(0, Math.min(dur, Math.round(anchor + i * gap)));
     let m = moves.get(r.layerId);
-    if (!m) { m = new Map(); moves.set(r.layerId, m); }
-    m.set(r.kfIdx, target);
+    if (!m) { m = { pos: new Map(), size: new Map() }; moves.set(r.layerId, m); }
+    (r.channel === 'size' ? m.size : m.pos).set(r.kfIdx, target);
   });
 
   pushSnapshot();
+
+  const dedupeAndSort = <T extends { frame: number }>(arr: T[], moves: Map<number, number>): T[] => {
+    const byFrame = new Map<number, T>();
+    arr.forEach((kf, idx) => {
+      const newFrame = moves.get(idx);
+      const wasMoved = newFrame !== undefined;
+      const next = wasMoved ? { ...kf, frame: newFrame } : kf;
+      const existing = byFrame.get(next.frame);
+      if (!existing || wasMoved) byFrame.set(next.frame, next);
+    });
+    return Array.from(byFrame.values()).sort((a, b) => a.frame - b.frame);
+  };
 
   const groups = p.groups.map(g => ({
     ...g,
     circles: g.circles.map(c => {
       const m = moves.get(c.id);
       if (!m) return c;
-      // Apply new frames; dedupe collisions (moved kfs win over unmoved).
-      const byFrame = new Map<number, Keyframe>();
-      c.keyframes.forEach((kf, idx) => {
-        const newFrame = m.get(idx);
-        const wasMoved = newFrame !== undefined;
-        const next = wasMoved ? { ...kf, frame: newFrame } : kf;
-        const existing = byFrame.get(next.frame);
-        if (!existing || wasMoved) byFrame.set(next.frame, next);
-      });
-      const sorted = Array.from(byFrame.values()).sort((a, b) => a.frame - b.frame);
-      return { ...c, keyframes: sorted };
+      return {
+        ...c,
+        posKeyframes:  dedupeAndSort(c.posKeyframes,  m.pos),
+        sizeKeyframes: dedupeAndSort(c.sizeKeyframes, m.size),
+      };
     }),
   }));
 
@@ -1108,7 +1305,7 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
   for (const g of p.groups) {
     for (const l of g.circles) {
       if (!idSet.has(l.id)) continue;
-      const s = interpolateKeyframes(l.keyframes, frame);
+      const s = interpolateKeyframes(getLayerKeyframes(l), frame);
       targets.push({ layerId: l.id, x: s.x, y: s.y, r: s.r });
     }
   }
@@ -1212,12 +1409,12 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
         if (!np) return l;
         const nx = snapped ? Math.round(np.x) : np.x;
         const ny = snapped ? Math.round(np.y) : np.y;
-        const kfs = [...l.keyframes];
+        const kfs = [...getLayerKeyframes(l)];
         const existingIdx = kfs.findIndex(k => k.frame === frame);
         if (existingIdx >= 0) {
           kfs[existingIdx] = { ...kfs[existingIdx], x: nx, y: ny };
         } else {
-          const current = interpolateKeyframes(l.keyframes, frame);
+          const current = interpolateKeyframes(getLayerKeyframes(l), frame);
           kfs.push({
             frame,
             x: nx,
@@ -1227,7 +1424,7 @@ export function alignCircles(layerIds: string[], mode: AlignMode): void {
           });
           kfs.sort((a, b) => a.frame - b.frame);
         }
-        return { ...l, keyframes: kfs };
+        return { ...l, ...splitLegacyKeyframes(kfs) };
       }),
     })),
   };
@@ -1256,7 +1453,7 @@ function alignSelectedKeyframes(mode: AlignMode): void {
     for (const g of p.groups) {
       const layer = g.circles.find(c => c.id === lid);
       if (!layer) continue;
-      const kf = layer.keyframes[kfIdx];
+      const kf = getLayerKeyframes(layer)[kfIdx];
       if (!kf) break;
       targets.push({ layerId: lid, kfIdx, x: kf.x, y: kf.y, r: kf.radius });
       break;
@@ -1349,7 +1546,7 @@ function alignSelectedKeyframes(mode: AlignMode): void {
         if (!touched) return l;
         return {
           ...l,
-          keyframes: l.keyframes.map((kf, i) => {
+          posKeyframes: l.posKeyframes.map((kf, i) => {
             const np = updates.get(i);
             if (!np) return kf;
             const nx = snapped ? Math.round(np.x) : np.x;
@@ -1372,7 +1569,7 @@ export function nudgeSelectedCircles(dx: number, dy: number): boolean {
     for (const g of project.value.groups) {
       for (const l of g.circles) {
         if (!multi.has(l.id)) continue;
-        const cur = interpolateKeyframes(l.keyframes, frame);
+        const cur = interpolateKeyframes(getLayerKeyframes(l), frame);
         updates.set(l.id, { x: cur.x + dx, y: cur.y + dy });
       }
     }
@@ -1398,7 +1595,7 @@ export function nudgeSelectedCircle(dx: number, dy: number): boolean {
   }
   if (!layer) return false;
 
-  const current = interpolateKeyframes(layer.keyframes, currentFrame.value);
+  const current = interpolateKeyframes(getLayerKeyframes(layer), currentFrame.value);
   setKeyframeAtCurrentFrame(layerId, {
     x: current.x + dx,
     y: current.y + dy,

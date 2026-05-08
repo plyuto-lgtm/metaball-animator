@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { NavArrowDown } from 'iconoir-react';
 import { project, currentFrame } from '../model/store';
 import type { Project } from '../model/types';
+import { zipChannelsToLegacy } from '../model/types';
 import { exportCustomJSON } from '../export/custom-json';
 import { exportLottie } from '../export/lottie';
 import { exportSVG } from '../export/svg';
@@ -500,12 +501,8 @@ function scaleProject(p: Project, factor: number): Project {
       ...g,
       circles: g.circles.map(c => ({
         ...c,
-        keyframes: c.keyframes.map(k => ({
-          ...k,
-          x: k.x * factor,
-          y: k.y * factor,
-          radius: k.radius * factor,
-        })),
+        posKeyframes: c.posKeyframes.map(k => ({ ...k, x: k.x * factor, y: k.y * factor })),
+        sizeKeyframes: c.sizeKeyframes.map(k => ({ ...k, radius: k.radius * factor })),
       })),
     })),
   };

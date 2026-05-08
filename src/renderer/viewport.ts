@@ -928,9 +928,18 @@ export class ViewportRenderer {
       // attachments (sweep > π) still cut the correct side.
       type Cap = { p1: Point; p2: Point; toward: Point };
       const circleCaps: Cap[][] = circles.map(() => []);
+      // Bridge-hover preview rule: a "mixed" pair (one highlighted
+      // endpoint, one muted) is suppressed from the preview entirely
+      // — neither circle gets the cap, and the bridge/stub itself is
+      // skipped in phase 3 below. The highlighted disk reads clean,
+      // and the muted disk on the other side stays a tidy round shape
+      // instead of a circle with a missing wedge.
+      const isMixedPair = (i: number, j: number): boolean =>
+        fadingForHover && (hbIndices.has(i) !== hbIndices.has(j));
       for (let pi = 0; pi < renders.length; pi++) {
         const r = renders[pi];
         const [i, j] = pairs[pi];
+        if (isMixedPair(i, j)) continue;
         const c1 = circles[i], c2 = circles[j];
         if (r.kind === 'bridge' && r.mb) {
           circleCaps[i].push({ p1: r.mb.p1, p2: r.mb.p2, toward: c2 });
@@ -954,6 +963,12 @@ export class ViewportRenderer {
       for (let pi = 0; pi < renders.length; pi++) {
         const r = renders[pi];
         const [i, j] = pairs[pi];
+        // Mixed pairs (one highlighted endpoint, one muted) are
+        // suppressed during hover preview so the highlighted disk
+        // reads clean — see the cap-collection above for the matching
+        // skip. Both-muted pairs still render in muted color so the
+        // background cluster keeps its silhouette.
+        if (isMixedPair(i, j)) continue;
         const c1 = circles[i], c2 = circles[j];
         const muted = fadingForHover && !(hbIndices.has(i) && hbIndices.has(j));
         const col = colorFor(muted);
