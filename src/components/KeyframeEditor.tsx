@@ -582,12 +582,35 @@ export function RelationEditor({ layer, group }: { layer: CircleLayer; group: ty
   const allConnected = otherCircles.length > 0 && otherCircles.every(c => rel.targets.includes(c.id));
   const noneConnected = rel.targets.length === 0;
 
+  // When the list has more items than its 40%-cap can show, the row of
+  // glyphs gets cramped and the labels truncate. Watch for that and
+  // toggle a class on the parent `.floating-panel--relations` so CSS
+  // can widen the card to relieve the pressure. The class lives on the
+  // ancestor (not on us) because the panel chrome is owned by the
+  // RightSidebar stack — we can't widen ourselves without it.
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const panel = el.closest('.floating-panel--relations') as HTMLElement | null;
+    if (!panel) return;
+    const update = () => {
+      const overflow = el.scrollHeight > el.clientHeight + 1;
+      panel.classList.toggle('is-overflow', overflow);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => { ro.disconnect(); panel.classList.remove('is-overflow'); };
+  }, [otherCircles.length]);
+
   return (
     <div
       onMouseEnter={() => { relationPreviewCircleId.value = layer.id; }}
       onMouseLeave={() => { relationPreviewCircleId.value = null; relationHoveredTargetId.value = null; }}
+      style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexShrink: 0 }}>
         <div style={sectionLabel}>Connects to</div>
         <div style={{ display: 'flex', gap: '4px' }}>
           <button
@@ -608,7 +631,7 @@ export function RelationEditor({ layer, group }: { layer: CircleLayer; group: ty
           </button>
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+      <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {otherCircles.map(c => {
           const isConnected = rel.targets.includes(c.id);
           return (

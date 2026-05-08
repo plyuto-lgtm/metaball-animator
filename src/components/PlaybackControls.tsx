@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'preact/hooks';
-import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, selectedSegmentIdx, addKeyframeAtCurrentFrame, flipSelectedSegment, setProjectFps, canStagger, staggerSelectedKeyframes } from '../model/store';
+import { currentFrame, isPlaying, isLooping, showEasingCurves, project, selectedGroupId, selectedSegmentIdx, addKeyframeAtCurrentFrame, flipSelectedSegment, setProjectFps, canStagger, staggerSelectedKeyframes, bridgesVisible, toggleBridgesVisible } from '../model/store';
 import {
   togglePlayback, goToStart, goToEnd,
   stepBackward, stepForward,
@@ -72,6 +72,16 @@ export function PlaybackControls() {
       <div class="playback-group">
         <UIButton icon size="sm" active={showEasingCurves.value} onClick={() => { showEasingCurves.value = !showEasingCurves.value; }} title="Value graphs">
           <GraphUp width={16} height={16} />
+        </UIButton>
+        <UIButton icon size="sm" active={bridgesVisible.value} onClick={toggleBridgesVisible} title={bridgesVisible.value ? 'Hide bridges' : 'Show bridges'} style={{ marginLeft: '8px' }}>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="3.5" cy="8" r="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <circle cx="12.5" cy="8" r="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <line x1="6" y1="8" x2="10" y2="8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            {!bridgesVisible.value && (
+              <line x1="1.5" y1="14.5" x2="14.5" y2="1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            )}
+          </svg>
         </UIButton>
       </div>
 

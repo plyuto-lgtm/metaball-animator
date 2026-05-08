@@ -1,4 +1,4 @@
-import { project, currentFrame, selectedGroupId, selectedLayerId, selectedChannel, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, isGroupCollapsedDisplay, toggleGroupCollapsed, draggingGroupId, dragOverGroupId, dragOverPosition, moveGroup, isItemExpanded, toggleItemExpanded, selectedBridge, selectBridge, hoveredBridge } from '../model/store';
+import { project, currentFrame, selectedGroupId, selectedLayerId, selectedChannel, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, isGroupCollapsedDisplay, toggleGroupCollapsed, draggingGroupId, dragOverGroupId, dragOverPosition, moveGroup, isItemExpanded, toggleItemExpanded, selectedBridge, selectBridge, hoveredBridge, isBridgeGroupExpanded, toggleBridgeGroupExpanded, BRIDGE_GROUP_THRESHOLD, bridgesVisible } from '../model/store';
 import { Plus, Trash, NavArrowDown } from 'iconoir-react';
 import type { MetaballGroup, CircleLayer } from '../model/types';
 import { bridgePairKey } from '../model/types';
@@ -223,22 +223,38 @@ function LayerItemWithBridges({ group, circle, canDelete }: {
           onSelect={selectThisLayer}
         />
       </>}
-      {/* Individual bridges — visible whenever the parent item is
-          expanded. No intermediate "Bridges" group. */}
-      {itemExpanded && targets.map(tid => {
-        const target = group.circles.find(c => c.id === tid);
-        if (!target) return null;
-        return (
-          <BridgeItem
-            key={`${circle.id}->${tid}`}
-            groupId={group.id}
-            parentLayerId={circle.id}
-            toLetter={lastToken(target.name)}
-            pairKey={bridgePairKey(circle.id, tid)}
-            blockSelected={blockSelected}
-          />
-        );
-      })}
+      {/* Bridge rows: render flat under the item when there are only
+          a couple, but wrap them in a collapsible "Bridges (n)" group
+          once the count crosses the threshold so the sidebar doesn't
+          balloon for densely-connected items. The global
+          `bridgesVisible` toggle hides every bridge row regardless of
+          per-item state. */}
+      {itemExpanded && bridgesVisible.value && targets.length >= BRIDGE_GROUP_THRESHOLD && (
+        <BridgesHeader
+          groupId={group.id}
+          parentLayerId={circle.id}
+          count={targets.length}
+          blockSelected={blockSelected}
+        />
+      )}
+      {itemExpanded && bridgesVisible.value && targets.length > 0
+        && (targets.length < BRIDGE_GROUP_THRESHOLD
+            || isBridgeGroupExpanded(group.id, circle.id))
+        && targets.map(tid => {
+          const target = group.circles.find(c => c.id === tid);
+          if (!target) return null;
+          return (
+            <BridgeItem
+              key={`${circle.id}->${tid}`}
+              groupId={group.id}
+              parentLayerId={circle.id}
+              toLetter={lastToken(target.name)}
+              pairKey={bridgePairKey(circle.id, tid)}
+              blockSelected={blockSelected}
+              grouped={targets.length >= BRIDGE_GROUP_THRESHOLD}
+            />
+          );
+        })}
     </>
   );
 }
@@ -354,8 +370,8 @@ function ChannelItem({ label, channel, layer, layerId, blockSelected, onSelect }
   );
 }
 
-function BridgeItem({ groupId, parentLayerId, toLetter, pairKey, blockSelected }: {
-  groupId: string; parentLayerId: string; toLetter: string; pairKey: string; blockSelected: boolean;
+function BridgeItem({ groupId, parentLayerId, toLetter, pairKey, blockSelected, grouped }: {
+  groupId: string; parentLayerId: string; toLetter: string; pairKey: string; blockSelected: boolean; grouped?: boolean;
 }) {
   const sel = selectedBridge.value;
   const isPrimaryFocus = sel?.groupId === groupId && sel?.pairKey === pairKey && sel?.layerId === parentLayerId;
@@ -374,7 +390,7 @@ function BridgeItem({ groupId, parentLayerId, toLetter, pairKey, blockSelected }
   }
   return (
     <div
-      class={`layer-item layer-bridge-item ${blockSelected ? 'selected' : ''} ${isPrimaryFocus ? 'primary' : ''}`}
+      class={`layer-item layer-bridge-item ${grouped ? 'grouped' : ''} ${blockSelected ? 'selected' : ''} ${isPrimaryFocus ? 'primary' : ''}`}
       onClick={(e: MouseEvent) => { e.stopPropagation(); selectBridge(groupId, pairKey, parentLayerId); }}
       onMouseEnter={() => { hoveredBridge.value = { groupId, pairKey }; }}
       onMouseLeave={() => { if (hoveredBridge.value?.groupId === groupId && hoveredBridge.value?.pairKey === pairKey) hoveredBridge.value = null; }}
@@ -383,6 +399,32 @@ function BridgeItem({ groupId, parentLayerId, toLetter, pairKey, blockSelected }
       <BridgeIcon />
       <span class="layer-item-title">Bridge to {toLetter}</span>
       {isPrimaryFocus && <span class="layer-channel-readout">{pct}%</span>}
+    </div>
+  );
+}
+
+/** Header row for the grouped bridge sub-stack. Renders only when an
+ *  item has 3+ bridges; below that, bridges sit flat under the item
+ *  with no header. The chevron toggles `collapsedBridgeGroups`. */
+function BridgesHeader({ groupId, parentLayerId, count, blockSelected }: {
+  groupId: string; parentLayerId: string; count: number; blockSelected: boolean;
+}) {
+  const expanded = isBridgeGroupExpanded(groupId, parentLayerId);
+  return (
+    <div
+      class={`layer-item layer-bridges-header ${blockSelected ? 'selected' : ''}`}
+      onClick={(e: MouseEvent) => {
+        e.stopPropagation();
+        focusRow(groupId, parentLayerId);
+        toggleBridgeGroupExpanded(groupId, parentLayerId);
+      }}
+      title={expanded ? 'Collapse bridges' : 'Expand bridges'}
+    >
+      <span class={`layer-item-chevron ${expanded ? 'open' : ''}`} aria-hidden="true">
+        <NavArrowDown width={12} height={12} strokeWidth={2.2} />
+      </span>
+      <span class="layer-item-title">Bridges</span>
+      <span class="layer-bridges-count">{count}</span>
     </div>
   );
 }

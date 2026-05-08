@@ -164,10 +164,11 @@ export function toggleMultiLayer(groupId: string, layerId: string): void {
 // which bridge is currently selected — is held below.
 
 /** Layers whose entire sub-row stack is shown in the sidebar — Position
- *  + Size + Bridges header (and individual bridges if `expandedBridges`
- *  is also set). Default-empty meaning "expanded for all" — see
- *  `isItemExpanded` which inverts the lookup. Tracked as a "collapsed"
- *  set so brand-new items appear expanded without seeding the set. */
+ *  + Size + bridges (or a "Bridges" header + bridges when the layer has
+ *  3+ targets, see `collapsedBridgeGroups`). Default-empty meaning
+ *  "expanded for all" — see `isItemExpanded` which inverts the lookup.
+ *  Tracked as a "collapsed" set so brand-new items appear expanded
+ *  without seeding the set. */
 export const collapsedItems = signal<Set<string>>(new Set());
 
 const itemKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
@@ -184,24 +185,43 @@ export function toggleItemExpanded(groupId: string, layerId: string): void {
   autoToggleStateForExpandKfs.value = null;
 }
 
-/** Items whose individual bridge rows are shown (under their Bridges
- *  header). Independent of item-level expand: a collapsed item hides
- *  the Bridges header AND its children regardless of this set. */
-export const expandedBridges = signal<Set<string>>(new Set());
+/** Layers whose grouped bridge sub-stack (3+ bridges → "Bridges" header
+ *  + children) is collapsed. Default-empty: when a layer first crosses
+ *  the grouping threshold the bridges read as expanded so the user can
+ *  see what's there. Only applies when a layer has BRIDGE_GROUP_THRESHOLD
+ *  or more targets — fewer than that, bridges render flat under the
+ *  item with no header at all. */
+export const collapsedBridgeGroups = signal<Set<string>>(new Set());
 
-const layerBridgesKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
+/** When a layer has this many bridges or more, they get wrapped in a
+ *  collapsible "Bridges" group instead of rendering flat. Below this,
+ *  the header would be more chrome than the rows it summarizes. */
+export const BRIDGE_GROUP_THRESHOLD = 3;
 
-export function isLayerBridgesExpanded(groupId: string, layerId: string): boolean {
-  return expandedBridges.value.has(layerBridgesKey(groupId, layerId));
+const bridgeGroupKey = (groupId: string, layerId: string) => `${groupId}:${layerId}`;
+
+export function isBridgeGroupExpanded(groupId: string, layerId: string): boolean {
+  return !collapsedBridgeGroups.value.has(bridgeGroupKey(groupId, layerId));
 }
 
-export function toggleLayerBridgesExpanded(groupId: string, layerId: string): void {
-  const k = layerBridgesKey(groupId, layerId);
-  const next = new Set(expandedBridges.value);
+export function toggleBridgeGroupExpanded(groupId: string, layerId: string): void {
+  const k = bridgeGroupKey(groupId, layerId);
+  const next = new Set(collapsedBridgeGroups.value);
   if (next.has(k)) next.delete(k); else next.add(k);
-  expandedBridges.value = next;
+  collapsedBridgeGroups.value = next;
   // Manual toggle invalidates the header expand-with-kfs state machine.
   autoToggleStateForExpandKfs.value = null;
+}
+
+/** Global show/hide for bridge rows in the sidebar and timeline.
+ *  Independent of per-layer expand state — flipping this off hides
+ *  every bridge row everywhere without disturbing whichever ones the
+ *  user had expanded. Doesn't change project data; it's purely a
+ *  view filter. */
+export const bridgesVisible = signal<boolean>(true);
+
+export function toggleBridgesVisible(): void {
+  bridgesVisible.value = !bridgesVisible.value;
 }
 
 /** The currently-selected bridge identity. `groupId` + `pairKey` uniquely
@@ -251,29 +271,37 @@ export function expandAllWithKeyframes(): void {
   const p = project.value;
   // Clear group-level intent so every group is visually expanded.
   collapsedGroups.value = new Set();
-  // Build the expanded-bridges set from layers whose pair-timelines hold
-  // any keyframes. Layers with no animated bridges stay closed so the
-  // sidebar isn't pointlessly tall.
-  const next = new Set<string>();
+  // Bridge-group state is inverted (collapsed-set), so "expand" means
+  // we add to the collapsed set ONLY layers whose grouped bridges have
+  // no animated content. Layers below the grouping threshold ignore
+  // this set entirely.
+  const nextCollapsed = new Set<string>();
   for (const g of p.groups) {
-    if (!g.bridges) continue;
     for (const layer of g.circles) {
       const targets = layer.relation.targets.filter(tid => g.circles.some(c => c.id === tid));
+      if (targets.length < BRIDGE_GROUP_THRESHOLD) continue;
       const hasAnimated = targets.some(tid => {
         const pkey = bridgePairKey(layer.id, tid);
         return (g.bridges?.[pkey] ?? []).length > 0;
       });
-      if (hasAnimated) next.add(`${g.id}:${layer.id}`);
+      if (!hasAnimated) nextCollapsed.add(`${g.id}:${layer.id}`);
     }
   }
-  expandedBridges.value = next;
+  collapsedBridgeGroups.value = nextCollapsed;
   autoToggleStateForExpandKfs.value = 'expanded';
 }
 
 export function collapseAll(): void {
   const p = project.value;
   collapsedGroups.value = new Set(p.groups.map(g => g.id));
-  expandedBridges.value = new Set();
+  // Mark every layer's bridge-group as collapsed so the next expand is
+  // a clean toggle. Layers below the threshold won't render a header
+  // either way; the entry just sits inert until they grow.
+  const allLayerKeys = new Set<string>();
+  for (const g of p.groups) for (const layer of g.circles) {
+    allLayerKeys.add(`${g.id}:${layer.id}`);
+  }
+  collapsedBridgeGroups.value = allLayerKeys;
   // Clear focus so a previously-selected group doesn't force-open one.
   selectedGroupId.value = null;
   selectedLayerId.value = null;

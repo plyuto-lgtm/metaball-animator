@@ -6,6 +6,8 @@ import {
   isItemExpanded, selectedBridge, selectBridge, hoveredBridge,
   selectedBridgeSegmentIdx, moveBridgeKeyframe, mergeBridgeKeyframeAt,
   selectedMultiBridgeKeyframes, selectedMultiBridgeSegments, bridgeKfKey, bridgeSegKey, parseBridgeKey,
+  isBridgeGroupExpanded, BRIDGE_GROUP_THRESHOLD,
+  bridgesVisible,
 } from '../model/store';
 import { bridgePairKey, zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 
@@ -16,6 +18,34 @@ import { bridgePairKey, zipChannelsToLegacy, splitLegacyKeyframes } from '../mod
  *  is selected. */
 function visibleCircles<T extends { id: string; circles: any[] }>(group: T): T['circles'] {
   return isGroupCollapsedDisplay(group.id) ? [] : group.circles;
+}
+
+/** Mirror of the LayerList rendering rules, expressed as row counts.
+ *  Every trackY-walking loop in this file uses this so the canvas
+ *  stays glued to the sidebar regardless of grouping state. */
+function bridgeLayout(group: { id: string; circles: any[] }, layer: { id: string; relation: { targets: string[] } }): {
+  targets: string[];
+  /** Whether the layer reserves a row for the "Bridges" group header. */
+  hasGroupHeader: boolean;
+  /** Whether individual bridge rows are visible (unwrapped, or expanded inside a group). */
+  showBridgeRows: boolean;
+  /** Total rows below Position+Size for this layer's bridge sub-stack. */
+  rowCount: number;
+} {
+  const targets = layer.relation.targets.filter(tid => group.circles.some((c: any) => c.id === tid));
+  // Global hide overrides everything — return as if there were no bridges.
+  if (!bridgesVisible.value) return { targets: [], hasGroupHeader: false, showBridgeRows: false, rowCount: 0 };
+  if (targets.length === 0) return { targets, hasGroupHeader: false, showBridgeRows: false, rowCount: 0 };
+  if (targets.length < BRIDGE_GROUP_THRESHOLD) {
+    return { targets, hasGroupHeader: false, showBridgeRows: true, rowCount: targets.length };
+  }
+  const expanded = isBridgeGroupExpanded(group.id, layer.id);
+  return {
+    targets,
+    hasGroupHeader: true,
+    showBridgeRows: expanded,
+    rowCount: 1 + (expanded ? targets.length : 0),
+  };
 }
 import { scrubTo } from '../model/playback';
 import { evaluateEasing } from '../engine/easing';
@@ -213,8 +243,7 @@ export class TimelineCanvasRenderer {
         layerRows += 1; // item header (always present)
         if (isItemExpanded(group.id, layer.id)) {
           layerRows += CHANNEL_ROWS_PER_LAYER; // pos + size
-          const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-          layerRows += targets.length; // bridges directly under the item
+          layerRows += bridgeLayout(group, layer).rowCount;
         }
       }
       h += GROUP_HEADER_HEIGHT + layerRows * trackH;
@@ -1351,29 +1380,32 @@ export class TimelineCanvasRenderer {
         }
         trackY += trackH; // → past Size row
         {
-          const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-          for (const tid of targets) {
-            const pairKey = bridgePairKey(layer.id, tid);
-            const bRowTop = trackY;
-            const bRowBottom = trackY + trackH;
-            const bvOverlap = !(bottom < bRowTop || top > bRowBottom);
-            if (bvOverlap) {
-              const arr = group.bridges?.[pairKey] ?? [];
-              const inSet = new Set<number>();
-              for (let ki = 0; ki < arr.length; ki++) {
-                const kfx = this.frameToX(arr[ki].frame);
-                if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
-                  bKfs.add(bridgeKfKey(group.id, pairKey, ki));
-                  inSet.add(ki);
+          const bl = bridgeLayout(group, layer);
+          if (bl.hasGroupHeader) trackY += trackH; // skip "Bridges" header row
+          if (bl.showBridgeRows) {
+            for (const tid of bl.targets) {
+              const pairKey = bridgePairKey(layer.id, tid);
+              const bRowTop = trackY;
+              const bRowBottom = trackY + trackH;
+              const bvOverlap = !(bottom < bRowTop || top > bRowBottom);
+              if (bvOverlap) {
+                const arr = group.bridges?.[pairKey] ?? [];
+                const inSet = new Set<number>();
+                for (let ki = 0; ki < arr.length; ki++) {
+                  const kfx = this.frameToX(arr[ki].frame);
+                  if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
+                    bKfs.add(bridgeKfKey(group.id, pairKey, ki));
+                    inSet.add(ki);
+                  }
+                }
+                for (let si = 0; si < arr.length - 1; si++) {
+                  if (!inSet.has(si) || !inSet.has(si + 1)) continue;
+                  if (arr[si].value === arr[si + 1].value) continue;
+                  bSegs.add(bridgeSegKey(group.id, pairKey, si));
                 }
               }
-              for (let si = 0; si < arr.length - 1; si++) {
-                if (!inSet.has(si) || !inSet.has(si + 1)) continue;
-                if (arr[si].value === arr[si + 1].value) continue;
-                bSegs.add(bridgeSegKey(group.id, pairKey, si));
-              }
+              trackY += trackH;
             }
-            trackY += trackH;
           }
         }
       }
@@ -1416,8 +1448,7 @@ export class TimelineCanvasRenderer {
           }
         }
         trackY += trackH; // → trackY at next layer (after Size row)
-        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-        trackY += targets.length * trackH;
+        trackY += bridgeLayout(group, layer).rowCount * trackH;
       }
     }
     return null;
@@ -1438,9 +1469,10 @@ export class TimelineCanvasRenderer {
         if (!isItemExpanded(group.id, layer.id)) continue;
         trackY += trackH;
         trackY += trackH; // past Size row
-        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-        if (targets.length === 0) continue;
-        for (const tid of targets) {
+        const bl = bridgeLayout(group, layer);
+        if (bl.hasGroupHeader) trackY += trackH;
+        if (!bl.showBridgeRows) continue;
+        for (const tid of bl.targets) {
           const pairKey = bridgePairKey(layer.id, tid);
           const cy = trackY + trackH / 2;
           const kfs = group.bridges?.[pairKey] ?? [];
@@ -1472,9 +1504,10 @@ export class TimelineCanvasRenderer {
         if (!isItemExpanded(group.id, layer.id)) continue;
         trackY += trackH;
         trackY += trackH; // past Size row
-        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-        if (targets.length === 0) continue;
-        for (const tid of targets) {
+        const bl = bridgeLayout(group, layer);
+        if (bl.hasGroupHeader) trackY += trackH;
+        if (!bl.showBridgeRows) continue;
+        for (const tid of bl.targets) {
           const pairKey = bridgePairKey(layer.id, tid);
           if (y >= trackY && y < trackY + trackH) {
             const arr = group.bridges?.[pairKey] ?? [];
@@ -1531,8 +1564,7 @@ export class TimelineCanvasRenderer {
           }
         }
         trackY += trackH; // past Size row
-        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-        trackY += targets.length * trackH;
+        trackY += bridgeLayout(group, layer).rowCount * trackH;
       }
     }
     return null;
@@ -1762,39 +1794,16 @@ export class TimelineCanvasRenderer {
       ctx.lineTo(W, trackY + GROUP_HEADER_HEIGHT);
       ctx.strokeStyle = fg(0.06); ctx.lineWidth = 1; ctx.stroke();
 
-      // Collapsed group: project the union of all child keyframes onto the
-      // group header row as muted ghost diamonds. Frames shared across
-      // layers collapse to a single mark so the row stays readable.
+      // Collapsed group: project the union of all child keyframes
+      // (pos + size + every owned bridge) onto the group header row
+      // as muted ghost diamonds. Frames shared across layers collapse
+      // to a single mark so the row stays readable.
       if (isGroupCollapsedDisplay(group.id) && group.circles.length > 0) {
         const ghostFrames = new Set<number>();
         for (const layer of group.circles) {
-          for (const kf of zipChannelsToLegacy(layer)) ghostFrames.add(kf.frame);
+          for (const f of this.collectLayerFrames(group, layer)) ghostFrames.add(f);
         }
-        const ghostCy = trackY + GROUP_HEADER_HEIGHT / 2;
-        const ghostSize = DIAMOND_SIZE - 2;
-        ctx.fillStyle = fg(0.2);
-        for (const f of ghostFrames) {
-          const gx = this.frameToX(f);
-          if (gx < -DIAMOND_SIZE || gx > W + DIAMOND_SIZE) continue;
-          ctx.save();
-          ctx.translate(gx, ghostCy);
-          ctx.rotate(Math.PI / 4);
-          ctx.fillRect(-ghostSize / 2, -ghostSize / 2, ghostSize, ghostSize);
-          ctx.restore();
-        }
-
-        // "Bridges animated" indicator — small accent dot near the right
-        // edge of the header row when any bridge in this group has at
-        // least one keyframe. Lets the user see at a glance that there's
-        // animation living inside a collapsed group beyond the per-layer
-        // ghost diamonds.
-        const hasAnimatedBridge = !!group.bridges && Object.values(group.bridges).some(arr => arr && arr.length > 0);
-        if (hasAnimatedBridge) {
-          const dotSize = 4;
-          const dotX = 8 + dotSize / 2;
-          ctx.fillStyle = '#ff6b35';
-          ctx.fillRect(dotX - dotSize / 2, ghostCy - dotSize / 2, dotSize, dotSize);
-        }
+        this.paintGhostDiamonds(ctx, trackY + GROUP_HEADER_HEIGHT / 2, W, ghostFrames);
       }
 
       trackY += GROUP_HEADER_HEIGHT;
@@ -1808,7 +1817,14 @@ export class TimelineCanvasRenderer {
         // discrete band, matching the sidebar's row separation.
         ctx.fillStyle = fg(0.04);
         ctx.fillRect(0, layerHeaderY + trackH - 1, W, 1);
-        if (!isItemExpanded(group.id, layer.id)) continue;
+        if (!isItemExpanded(group.id, layer.id)) {
+          // Collapsed Item: project the union of pos + size + this
+          // layer's owned bridge keyframes onto the header row as
+          // muted ghost diamonds, mirroring the group-collapsed
+          // treatment a level up. Same set/dedupe rules.
+          this.paintGhostDiamonds(ctx, layerHeaderY + trackH / 2, W, this.collectLayerFrames(group, layer));
+          continue;
+        }
         const isLayerSel = selLayer === layer.id;
         const isLayerMulti = effectiveMultiLayers.value.has(layer.id);
         // A bridge selection lives at the bridge sub-row level, but the
@@ -1830,8 +1846,7 @@ export class TimelineCanvasRenderer {
           let blockRows = 1; // item header
           if (isItemExpanded(group.id, layer.id)) {
             blockRows += CHANNEL_ROWS_PER_LAYER;
-            const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-            blockRows += targets.length;
+            blockRows += bridgeLayout(group, layer).rowCount;
           }
           ctx.fillStyle = accent(0.04);
           ctx.fillRect(0, layerHeaderY, W, trackH * blockRows);
@@ -2148,14 +2163,33 @@ export class TimelineCanvasRenderer {
         trackY += trackH; // Size sub-row (Position is the primary kf-row above)
 
         // ── Bridge sub-rows ──
-        // Each bridge gets its own row directly under Position+Size when
-        // the item is expanded. No intermediate "Bridges" header.
-        const _bridgeTargets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-        if (_bridgeTargets.length === 0) {
+        // Bridges sit under Position+Size when the item is expanded.
+        // For 3+ bridges they're wrapped in a collapsible "Bridges"
+        // header row; below that they render flat.
+        const _bridgeLayout = bridgeLayout(group, layer);
+        if (_bridgeLayout.targets.length === 0) {
+          continue;
+        }
+        if (_bridgeLayout.hasGroupHeader) {
+          // The header row gets the same hairline divider so the
+          // grouping reads as a discrete band rather than a label.
+          ctx.fillStyle = fg(0.03);
+          ctx.fillRect(0, trackY + trackH - 1, W, 1);
+          // When the bridge group is collapsed, project the union of
+          // every owned-bridge keyframe onto the header row — same
+          // ghost-diamond pattern used for collapsed items / groups so
+          // a collapsed pile still hints at where animation lives.
+          if (!_bridgeLayout.showBridgeRows) {
+            this.paintGhostDiamonds(ctx, trackY + trackH / 2, W,
+              this.collectBridgeFrames(group, layer, _bridgeLayout.targets));
+          }
+          trackY += trackH;
+        }
+        if (!_bridgeLayout.showBridgeRows) {
           continue;
         }
         {
-          const targets = _bridgeTargets;
+          const targets = _bridgeLayout.targets;
           for (const tid of targets) {
             const pairKey = bridgePairKey(layer.id, tid);
             const sel = selectedBridge.value;
@@ -2302,6 +2336,50 @@ export class TimelineCanvasRenderer {
       ctx.strokeRect(bx + 0.5, by + 0.5, bw, bh);
       ctx.setLineDash([]);
     }
+  }
+
+  /** Paint the muted ghost diamonds used by collapsed parents (group,
+   *  item, bridges-group) to project animated frames from their hidden
+   *  children. Frames already painted on visible rows still appear here
+   *  — the goal is "this collapsed parent has stuff at these frames",
+   *  not a precise mirror of any one row. */
+  private paintGhostDiamonds(ctx: CanvasRenderingContext2D, cy: number, W: number, frames: Set<number>): void {
+    if (frames.size === 0) return;
+    const ghostSize = DIAMOND_SIZE - 2;
+    ctx.fillStyle = fg(0.2);
+    for (const f of frames) {
+      const gx = this.frameToX(f);
+      if (gx < -DIAMOND_SIZE || gx > W + DIAMOND_SIZE) continue;
+      ctx.save();
+      ctx.translate(gx, cy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-ghostSize / 2, -ghostSize / 2, ghostSize, ghostSize);
+      ctx.restore();
+    }
+  }
+
+  /** Union of pos + size + this layer's owned bridge keyframe frames. */
+  private collectLayerFrames(group: { id: string; circles: any[]; bridges?: Record<string, any[]> }, layer: CircleLayer): Set<number> {
+    const frames = new Set<number>();
+    for (const kf of layer.posKeyframes) frames.add(kf.frame);
+    for (const kf of layer.sizeKeyframes) frames.add(kf.frame);
+    const targets = layer.relation.targets.filter(tid => group.circles.some((c: any) => c.id === tid));
+    for (const tid of targets) {
+      const arr = group.bridges?.[bridgePairKey(layer.id, tid)] ?? [];
+      for (const kf of arr) frames.add(kf.frame);
+    }
+    return frames;
+  }
+
+  /** Union of just this layer's owned bridge keyframe frames — used for
+   *  the collapsed-bridges-group ghost row. */
+  private collectBridgeFrames(group: { id: string; bridges?: Record<string, any[]> }, layer: CircleLayer, targets: string[]): Set<number> {
+    const frames = new Set<number>();
+    for (const tid of targets) {
+      const arr = group.bridges?.[bridgePairKey(layer.id, tid)] ?? [];
+      for (const kf of arr) frames.add(kf.frame);
+    }
+    return frames;
   }
 
   private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
