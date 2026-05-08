@@ -704,15 +704,45 @@ export function setProjectFps(newFps: number): void {
 }
 
 
+/** Pick the radius the next-added circle should use. Prefers the
+ *  currently selected layer (that's what the user was just editing),
+ *  falls back to the most recently created circle, then to 80
+ *  (== 160 diameter, the project default). Keeps "Add Metaball" /
+ *  Add Item additions sized like whatever the user was just looking
+ *  at, so newly created shapes don't pop in at a surprise size. */
+function getLastUsedRadius(): number {
+  const p = project.value;
+  const sel = selectedLayerId.value;
+  if (sel) {
+    for (const g of p.groups) {
+      const c = g.circles.find(c => c.id === sel);
+      if (c) {
+        const r = c.sizeKeyframes[0]?.radius;
+        if (typeof r === 'number') return r;
+      }
+    }
+  }
+  for (let gi = p.groups.length - 1; gi >= 0; gi--) {
+    const g = p.groups[gi];
+    const last = g.circles[g.circles.length - 1];
+    const r = last?.sizeKeyframes[0]?.radius;
+    if (typeof r === 'number') return r;
+  }
+  return 80;
+}
+
 export function addGroup(): void {
   pushSnapshot();
   const p = project.value;
   const idx = p.groups.length + 1;
   const cx = p.viewport.width / 2;
   const cy = p.viewport.height / 2;
+  const r = getLastUsedRadius();
+  // New metaball lands as a single circle at the canvas center using
+  // the last-used size. Users grow the group from there (the layer
+  // panel "+" auto-bridges new items into the chain).
   const g = createGroup(`Group ${idx}`, [
-    { x: cx - 100, y: cy + idx * 40, r: 70 },
-    { x: cx + 100, y: cy + idx * 40, r: 50 },
+    { x: cx, y: cy, r },
   ]);
   project.value = { ...p, groups: [...p.groups, g] };
   selectedGroupId.value = g.id;
@@ -737,26 +767,28 @@ export function removeGroup(groupId: string): void {
 export function addCircleToGroup(groupId: string): void {
   pushSnapshot();
   const p = project.value;
+  const cx = p.viewport.width / 2;
+  const cy = p.viewport.height / 2;
+  const newRadius = getLastUsedRadius();
   project.value = {
     ...p,
     groups: p.groups.map(g => {
       if (g.id !== groupId) return g;
       const last = g.circles[g.circles.length - 1];
-      const lastPos = last.posKeyframes[0] ?? { frame: 0, x: 0, y: 0, easing: { ...DEFAULT_EASING } };
-      const lastSize = last.sizeKeyframes[0] ?? { frame: 0, radius: 50, easing: { ...DEFAULT_EASING } };
       const letter = String.fromCharCode(65 + g.circles.length);
       const newId = uid();
-      // Chain default: new circle connects only to the previously
-      // added (last) circle, extending the chain by one link. Only
-      // that last circle gets the new id added to its targets.
+      // New item lands at the canvas center with the last-used size
+      // — predictable for the user and avoids drifting off-screen
+      // when adding the 10th+ item to a long chain. Bridge default:
+      // chain into the previous circle so the group stays connected.
       const newCircle: CircleLayer = {
         id: newId,
         name: `Item ${letter}`,
-        posKeyframes: [{ frame: 0, x: lastPos.x + 150, y: lastPos.y, easing: { ...DEFAULT_EASING } }],
-        sizeKeyframes: [{ frame: 0, radius: lastSize.radius * 0.8, easing: { ...DEFAULT_EASING } }],
+        posKeyframes: [{ frame: 0, x: cx, y: cy, easing: { ...DEFAULT_EASING } }],
+        sizeKeyframes: [{ frame: 0, radius: newRadius, easing: { ...DEFAULT_EASING } }],
         visible: true,
         locked: false,
-        relation: { targets: [last.id] },
+        relation: { targets: last ? [last.id] : [] },
       };
       const updatedCircles = g.circles.map((c, idx) => {
         if (idx !== g.circles.length - 1) return c;
