@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, selectedChannel, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { sampleCircle } from '../engine/interpolation';
 import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
@@ -127,8 +127,11 @@ export function KeyframeEditor() {
     return <GroupPropertiesPanel group={group} />;
   }
 
-  if (segIdx !== null && segIdx >= 0 && segIdx < zipChannelsToLegacy(layer).length - 1) {
-    return <SegmentEditor groupId={groupId} layerId={layerId!} layer={layer} segIdx={segIdx} />;
+  if (segIdx !== null) {
+    const arr = segIdx.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+    if (segIdx.idx >= 0 && segIdx.idx < arr.length - 1) {
+      return <SegmentEditor groupId={groupId} layerId={layerId!} layer={layer} seg={segIdx} />;
+    }
   }
   return <CirclePropertyEditor groupId={groupId} layerId={layerId!} layer={layer} group={group} />;
 }
@@ -209,11 +212,13 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
 
 // ─── Segment Easing Editor ───
 
-function SegmentEditor({ groupId, layerId, layer, segIdx }: {
-  groupId: string; layerId: string; layer: CircleLayer; segIdx: number;
+function SegmentEditor({ groupId, layerId, layer, seg }: {
+  groupId: string; layerId: string; layer: CircleLayer;
+  seg: { idx: number; channel: 'pos' | 'size' };
 }) {
-  const kfFrom = zipChannelsToLegacy(layer)[segIdx];
-  const kfTo = zipChannelsToLegacy(layer)[segIdx + 1];
+  const arr = seg.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+  const kfFrom = arr[seg.idx];
+  const kfTo = arr[seg.idx + 1];
   const duration = kfTo.frame - kfFrom.frame;
 
   const updateSegmentEasing = (easing: EasingConfig) => {
@@ -224,10 +229,16 @@ function SegmentEditor({ groupId, layerId, layer, segIdx }: {
         if (g.id !== groupId) return g;
         const patchLayer = (l: CircleLayer): CircleLayer => {
           if (l.id !== layerId) return l;
-          const next = zipChannelsToLegacy(l).map((k, i) =>
-            i === segIdx ? { ...k, easing } : k
-          );
-          return { ...l, ...splitLegacyKeyframes(next) };
+          if (seg.channel === 'size') {
+            return {
+              ...l,
+              sizeKeyframes: l.sizeKeyframes.map((k, i) => i === seg.idx ? { ...k, easing } : k),
+            };
+          }
+          return {
+            ...l,
+            posKeyframes: l.posKeyframes.map((k, i) => i === seg.idx ? { ...k, easing } : k),
+          };
         };
         return { ...g, circles: g.circles.map(c => patchLayer(c)) };
       }),
@@ -331,7 +342,11 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
         <UIInput label="Y" value={snapToPixel.value ? Math.round(interpolated.y) : interpolated.y} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ y: v })} inline />
       </div>
 
-      <UIInput label="R" value={snapToPixel.value ? Math.round(interpolated.r) : interpolated.r} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v })} min={5} max={300} inline />
+      {/* Diameter input — the user-facing value is 2× the internal
+          radius (which still drives the metaball math). Keeps storage
+          stable while letting the UI speak in diameter, matching how
+          design tools express "circle size". */}
+      <UIInput label="⌀" value={snapToPixel.value ? Math.round(interpolated.r * 2) : interpolated.r * 2} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v / 2 })} min={10} max={600} inline />
 
       {/* Alignment + Relation editor both live in their own floating
           cards above/around this panel — rendered by RightSidebar from

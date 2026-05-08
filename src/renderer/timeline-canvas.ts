@@ -1,9 +1,9 @@
 import {
-  project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx,
+  project, currentFrame, selectedGroupId, selectedLayerId, selectedSegmentIdx, selectedChannel,
   showEasingCurves,
-  selectedMultiKeyframes, selectedMultiSegments, effectiveMultiKeyframes, effectiveMultiLayers, kfKey, segKey, clearMultiSelection,
+  selectedMultiKeyframes, selectedMultiSegments, effectiveMultiKeyframes, effectiveMultiLayers, kfKey, segKey, parseChannelKey, clearMultiSelection,
   isGroupCollapsedDisplay,
-  isLayerBridgesExpanded, selectedBridge, selectBridge, hoveredBridge,
+  isItemExpanded, selectedBridge, selectBridge, hoveredBridge,
   selectedBridgeSegmentIdx, moveBridgeKeyframe, mergeBridgeKeyframeAt,
   selectedMultiBridgeKeyframes, selectedMultiBridgeSegments, bridgeKfKey, bridgeSegKey, parseBridgeKey,
 } from '../model/store';
@@ -50,6 +50,10 @@ export const RULER_HEIGHT = 32;
 export const TRACK_HEIGHT_NORMAL = 28;
 export const TRACK_HEIGHT_CURVES = 56;
 export const GROUP_HEADER_HEIGHT = 30; // matches layer-group-header height in CSS
+/** Position + Size sub-rows always render below each circle's primary row.
+ *  Sidebar must add the same number of `<ChannelItem>` siblings per layer
+ *  or scroll alignment breaks. */
+export const CHANNEL_ROWS_PER_LAYER = 2;
 const DIAMOND_SIZE = 7;
 const DEFAULT_PPF = 8;
 const MIN_PPF = 2;
@@ -102,11 +106,18 @@ export class TimelineCanvasRenderer {
   private dragKf: {
     groupId: string; layerId: string; origFrame: number; kfIdx: number;
     wallLeft: number; wallRight: number;
+    /** Which channel of the circle layer the drag is moving. Position
+     *  and Size are independent timelines; the drag commits only to the
+     *  matching channel array. */
+    channel?: 'pos' | 'size';
     /** When set, drag targets `group.bridges[pairKey]` instead of the layer kfs. */
     pairKey?: string;
   } | null = null;
   private dragSeg: {
     groupId: string; layerId: string; segIdx: number;
+    /** Which channel the dragged segment lives on. Position and Size are
+     *  independent, so dragging a Position segment never moves Size kfs. */
+    channel?: 'pos' | 'size';
     startFrame: number; endFrame: number; anchorX: number;
     wallLeft: number; wallRight: number;
     pairKey?: string;
@@ -189,17 +200,21 @@ export class TimelineCanvasRenderer {
   }
 
   /** Total height of the row area (group headers + layer tracks), used
-   *  to bound vertical scroll and to share a max with the sidebar. */
+   *  to bound vertical scroll and to share a max with the sidebar. Each
+   *  visible layer contributes its primary row plus two channel sub-rows
+   *  (Position + Size) — the sidebar mirrors the same structure so the
+   *  two views stay vertically aligned. */
   contentHeight(): number {
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let h = 0;
     for (const group of project.value.groups) {
       let layerRows = 0;
       for (const layer of visibleCircles(group)) {
-        layerRows += 1;
-        if (isLayerBridgesExpanded(group.id, layer.id)) {
+        layerRows += 1; // item header (always present)
+        if (isItemExpanded(group.id, layer.id)) {
+          layerRows += CHANNEL_ROWS_PER_LAYER; // pos + size
           const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
-          layerRows += targets.length;
+          layerRows += targets.length; // bridges directly under the item
         }
       }
       h += GROUP_HEADER_HEIGHT + layerRows * trackH;
@@ -255,7 +270,7 @@ export class TimelineCanvasRenderer {
     if (!e.shiftKey) {
       const bHit = this.hitTestBridgeKeyframe(x, y);
       if (bHit) {
-        selectBridge(bHit.groupId, bHit.pairKey);
+        selectBridge(bHit.groupId, bHit.pairKey, bHit.layerId);
         selectedBridgeSegmentIdx.value = null;
         scrubTo(bHit.frame);
         const group = project.value.groups.find(g => g.id === bHit.groupId);
@@ -276,7 +291,7 @@ export class TimelineCanvasRenderer {
       // Bridge segment hit → select + start segment drag.
       const bsHit = this.hitTestBridgeSegment(x, y);
       if (bsHit) {
-        selectBridge(bsHit.groupId, bsHit.pairKey);
+        selectBridge(bsHit.groupId, bsHit.pairKey, bsHit.layerId);
         selectedBridgeSegmentIdx.value = bsHit.segIdx;
         const group = project.value.groups.find(g => g.id === bsHit.groupId);
         const arr = group?.bridges?.[bsHit.pairKey] ?? [];
@@ -312,17 +327,19 @@ export class TimelineCanvasRenderer {
 
       const segHit = this.hitTestSegment(x, y);
       if (segHit) {
-        const key = segKey(segHit.layerId, segHit.segmentIdx);
+        const ch = segHit.channel;
+        const key = segKey(segHit.layerId, ch, segHit.segmentIdx);
         const s = new Set(selectedMultiSegments.value);
         const k = new Set(selectedMultiKeyframes.value);
-        const kA = kfKey(segHit.layerId, segHit.segmentIdx);
-        const kB = kfKey(segHit.layerId, segHit.segmentIdx + 1);
+        const kA = kfKey(segHit.layerId, ch, segHit.segmentIdx);
+        const kB = kfKey(segHit.layerId, ch, segHit.segmentIdx + 1);
         if (s.has(key)) {
           s.delete(key);
-          // Drop boundary kfs only if no other selected segment on this layer
-          // shares them — keeps layer promotion in effectiveMultiLayers consistent.
-          const stillNeedsA = s.has(segKey(segHit.layerId, segHit.segmentIdx - 1));
-          const stillNeedsB = s.has(segKey(segHit.layerId, segHit.segmentIdx + 1));
+          // Drop boundary kfs only if no other selected segment on the
+          // same layer+channel shares them — keeps layer promotion in
+          // effectiveMultiLayers consistent.
+          const stillNeedsA = s.has(segKey(segHit.layerId, ch, segHit.segmentIdx - 1));
+          const stillNeedsB = s.has(segKey(segHit.layerId, ch, segHit.segmentIdx + 1));
           if (!stillNeedsA) k.delete(kA);
           if (!stillNeedsB) k.delete(kB);
         } else {
@@ -332,14 +349,16 @@ export class TimelineCanvasRenderer {
         }
         selectedMultiSegments.value = s;
         selectedMultiKeyframes.value = k;
+        selectedChannel.value = ch;
         return;
       }
       const kfHit = this.hitTestKeyframe(x, y);
       if (kfHit) {
-        const key = kfKey(kfHit.layerId, kfHit.kfIdx);
+        const key = kfKey(kfHit.layerId, kfHit.channel, kfHit.kfIdx);
         const s = new Set(selectedMultiKeyframes.value);
         if (s.has(key)) s.delete(key); else s.add(key);
         selectedMultiKeyframes.value = s;
+        selectedChannel.value = kfHit.channel;
         return;
       }
       // Bridge segment / keyframe shift+click — same toggle pattern as
@@ -390,8 +409,8 @@ export class TimelineCanvasRenderer {
     const multiSegs = selectedMultiSegments.value;
     const multiBKfs = selectedMultiBridgeKeyframes.value;
     const multiBSegs = selectedMultiBridgeSegments.value;
-    const hitInMultiKf = kfHitForMulti && multiKfs.has(kfKey(kfHitForMulti.layerId, kfHitForMulti.kfIdx));
-    const hitInMultiSeg = segHitForMulti && multiSegs.has(segKey(segHitForMulti.layerId, segHitForMulti.segmentIdx));
+    const hitInMultiKf = kfHitForMulti && multiKfs.has(kfKey(kfHitForMulti.layerId, kfHitForMulti.channel, kfHitForMulti.kfIdx));
+    const hitInMultiSeg = segHitForMulti && multiSegs.has(segKey(segHitForMulti.layerId, segHitForMulti.channel, segHitForMulti.segmentIdx));
     const hitInMultiBKf = bKfHitForMulti && multiBKfs.has(bridgeKfKey(bKfHitForMulti.groupId, bKfHitForMulti.pairKey, bKfHitForMulti.kfIdx));
     const hitInMultiBSeg = bSegHitForMulti && multiBSegs.has(bridgeSegKey(bSegHitForMulti.groupId, bSegHitForMulti.pairKey, bSegHitForMulti.segIdx));
     if (hitInMultiKf || hitInMultiSeg || hitInMultiBKf || hitInMultiBSeg) {
@@ -399,24 +418,31 @@ export class TimelineCanvasRenderer {
       if (layers.size > 0 || bridges.size > 0) {
         const duration = project.value.duration;
         let minDelta = -Infinity, maxDelta = Infinity;
+        // The multi-drag map keys are `${layerId}|${channel}` — wall
+        // computation must look up the same channel's array since
+        // Position and Size are independent timelines.
         for (const group of project.value.groups) {
           for (const layer of group.circles) {
-            const layerTargets = layers.get(layer.id);
-            if (!layerTargets) continue;
-            const selIdxSet = new Set(layerTargets.map(t => t.kfIdx));
-            for (const t of layerTargets) {
-              let wallLeft = 0;
-              for (let j = t.kfIdx - 1; j >= 0; j--) {
-                if (!selIdxSet.has(j)) { wallLeft = zipChannelsToLegacy(layer)[j].frame; break; }
+            for (const channel of ['pos', 'size'] as const) {
+              const k = `${layer.id}|${channel}`;
+              const layerTargets = layers.get(k);
+              if (!layerTargets) continue;
+              const arr = channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+              const selIdxSet = new Set(layerTargets.map(t => t.kfIdx));
+              for (const t of layerTargets) {
+                let wallLeft = 0;
+                for (let j = t.kfIdx - 1; j >= 0; j--) {
+                  if (!selIdxSet.has(j)) { wallLeft = arr[j].frame; break; }
+                }
+                let wallRight = duration - 1;
+                for (let j = t.kfIdx + 1; j < arr.length; j++) {
+                  if (!selIdxSet.has(j)) { wallRight = arr[j].frame; break; }
+                }
+                const lo = wallLeft - t.origFrame;
+                const hi = wallRight - t.origFrame;
+                if (lo > minDelta) minDelta = lo;
+                if (hi < maxDelta) maxDelta = hi;
               }
-              let wallRight = duration - 1;
-              for (let j = t.kfIdx + 1; j < zipChannelsToLegacy(layer).length; j++) {
-                if (!selIdxSet.has(j)) { wallRight = zipChannelsToLegacy(layer)[j].frame; break; }
-              }
-              const lo = wallLeft - t.origFrame;
-              const hi = wallRight - t.origFrame;
-              if (lo > minDelta) minDelta = lo;
-              if (hi < maxDelta) maxDelta = hi;
             }
           }
         }
@@ -472,31 +498,28 @@ export class TimelineCanvasRenderer {
       selectedBridgeSegmentIdx.value = null;
       selectedGroupId.value = segHit.groupId;
       selectedLayerId.value = segHit.layerId;
-      selectedSegmentIdx.value = segHit.segmentIdx;
+      selectedSegmentIdx.value = { idx: segHit.segmentIdx, channel: segHit.channel };
+      selectedChannel.value = segHit.channel;
 
-      // Start segment drag
+      // Start segment drag — walls are computed against the same channel,
+      // so a Position-segment drag never collides with a Size kf.
       const group = project.value.groups.find(g => g.id === segHit.groupId);
       const layer = group?.circles.find(c => c.id === segHit.layerId);
       if (layer) {
         pushSnapshot();
-        const kf = zipChannelsToLegacy(layer)[segHit.segmentIdx];
-        const nextKf = zipChannelsToLegacy(layer)[segHit.segmentIdx + 1];
-        // Find walls: nearest keyframes outside the segment
+        const arr = segHit.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+        const kf = arr[segHit.segmentIdx];
+        const nextKf = arr[segHit.segmentIdx + 1];
         let wallLeft = 0;
-        for (let i = segHit.segmentIdx - 1; i >= 0; i--) {
-          wallLeft = zipChannelsToLegacy(layer)[i].frame;
-          break;
-        }
+        if (segHit.segmentIdx - 1 >= 0) wallLeft = arr[segHit.segmentIdx - 1].frame;
         let wallRight = project.value.duration - 1;
-        for (let i = segHit.segmentIdx + 2; i < zipChannelsToLegacy(layer).length; i++) {
-          wallRight = zipChannelsToLegacy(layer)[i].frame;
-          break;
-        }
+        if (segHit.segmentIdx + 2 < arr.length) wallRight = arr[segHit.segmentIdx + 2].frame;
         this.mode = 'drag-seg';
         this.dragSeg = {
           groupId: segHit.groupId,
           layerId: segHit.layerId,
           segIdx: segHit.segmentIdx,
+          channel: segHit.channel,
           startFrame: kf.frame,
           endFrame: nextKf.frame,
           anchorX: x,
@@ -516,6 +539,7 @@ export class TimelineCanvasRenderer {
       selectedGroupId.value = kfHit.groupId;
       selectedLayerId.value = kfHit.layerId;
       selectedSegmentIdx.value = null;
+      selectedChannel.value = kfHit.channel;
       scrubTo(kfHit.frame);
 
       // Start drag mode. Compute walls = neighbor keyframes (or 0 / duration-1
@@ -525,16 +549,14 @@ export class TimelineCanvasRenderer {
       const group = project.value.groups.find(g => g.id === kfHit.groupId);
       const layer = group?.circles.find(c => c.id === kfHit.layerId);
       if (!layer) return;
+      // Walls are computed against the SAME channel array the drag will
+      // commit to — Position kfs only block other Position kfs, never
+      // Size kfs at the same frame. That's the whole point of the split.
+      const arr = kfHit.channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
       let wallLeft = 0;
-      for (let i = kfHit.kfIdx - 1; i >= 0; i--) {
-        wallLeft = zipChannelsToLegacy(layer)[i].frame;
-        break;
-      }
+      if (kfHit.kfIdx - 1 >= 0) wallLeft = arr[kfHit.kfIdx - 1].frame;
       let wallRight = project.value.duration - 1;
-      for (let i = kfHit.kfIdx + 1; i < zipChannelsToLegacy(layer).length; i++) {
-        wallRight = zipChannelsToLegacy(layer)[i].frame;
-        break;
-      }
+      if (kfHit.kfIdx + 1 < arr.length) wallRight = arr[kfHit.kfIdx + 1].frame;
 
       pushSnapshot();
       this.mode = 'drag-kf';
@@ -543,6 +565,7 @@ export class TimelineCanvasRenderer {
         layerId: kfHit.layerId,
         origFrame: kfHit.frame,
         kfIdx: kfHit.kfIdx,
+        channel: kfHit.channel,
         wallLeft,
         wallRight,
       };
@@ -581,68 +604,76 @@ export class TimelineCanvasRenderer {
     }
     const lid = selectedLayerId.value;
     if (!lid) return;
-    const segIdx = selectedSegmentIdx.value;
-    if (segIdx !== null) {
+    const seg = selectedSegmentIdx.value;
+    if (seg !== null) {
       const s = new Set<string>();
-      s.add(segKey(lid, segIdx));
+      s.add(segKey(lid, seg.channel, seg.idx));
       selectedMultiSegments.value = s;
       // Seed boundary keyframes too — effectiveMultiLayers promotes layers
-      // whose keyframes are selected, so shift+click on segments across items
-      // matches marquee behavior (items light up in the sidebar).
+      // whose keyframes are selected, so shift+click on segments across
+      // items matches marquee behavior (items light up in the sidebar).
       const k = new Set<string>();
-      k.add(kfKey(lid, segIdx));
-      k.add(kfKey(lid, segIdx + 1));
+      k.add(kfKey(lid, seg.channel, seg.idx));
+      k.add(kfKey(lid, seg.channel, seg.idx + 1));
       selectedMultiKeyframes.value = k;
       return;
     }
     // No segment selected — see if there's a kf at the current frame on
-    // the selected layer (set by the most recent kf single-click).
+    // the selected layer (set by the most recent kf single-click). We
+    // seed both channels' kfs at that frame so a follow-up shift+click
+    // builds a multi-set that respects the user's actual selection.
     const frame = currentFrame.value;
     for (const g of project.value.groups) {
       const layer = g.circles.find(c => c.id === lid);
       if (!layer) continue;
-      const idx = zipChannelsToLegacy(layer).findIndex(k => k.frame === frame);
-      if (idx >= 0) {
-        const s = new Set<string>();
-        s.add(kfKey(lid, idx));
-        selectedMultiKeyframes.value = s;
-      }
+      const s = new Set<string>();
+      const posIdx = layer.posKeyframes.findIndex(k => k.frame === frame);
+      if (posIdx >= 0) s.add(kfKey(lid, 'pos', posIdx));
+      const sizeIdx = layer.sizeKeyframes.findIndex(k => k.frame === frame);
+      if (sizeIdx >= 0) s.add(kfKey(lid, 'size', sizeIdx));
+      if (s.size > 0) selectedMultiKeyframes.value = s;
       return;
     }
   }
 
   /** Expand the current multi-selection (keyframes + segments) into a flat
-   *  per-layer list of keyframe indices to move together. Segments
+   *  list of (layer, channel, kfIdx) targets to move together. Segments
    *  contribute BOTH of their endpoint keyframes, deduped against direct
-   *  keyframe selections so shared endpoints only move once. */
+   *  keyframe selections so shared endpoints only move once. The Map
+   *  is keyed `${layerId}|${channel}` so the same layer can carry both
+   *  Position and Size targets simultaneously without collision. */
   private collectMultiDragTargets(): { layers: Map<string, { kfIdx: number; origFrame: number }[]>; bridges: Map<string, { kfIdx: number; origFrame: number }[]> } {
     const pairs = new Map<string, Set<number>>();
-    const addPair = (layerId: string, kfIdx: number) => {
-      let s = pairs.get(layerId);
-      if (!s) { s = new Set(); pairs.set(layerId, s); }
+    const layerChanKey = (layerId: string, channel: 'pos' | 'size') => `${layerId}|${channel}`;
+    const addPair = (layerId: string, channel: 'pos' | 'size', kfIdx: number) => {
+      const k = layerChanKey(layerId, channel);
+      let s = pairs.get(k);
+      if (!s) { s = new Set(); pairs.set(k, s); }
       s.add(kfIdx);
     };
     for (const key of selectedMultiKeyframes.value) {
-      const [layerId, idxStr] = key.split(':');
-      addPair(layerId, parseInt(idxStr, 10));
+      const { layerId, channel, idx } = parseChannelKey(key);
+      addPair(layerId, channel, idx);
     }
     for (const key of selectedMultiSegments.value) {
-      const [layerId, idxStr] = key.split(':');
-      const segIdx = parseInt(idxStr, 10);
-      addPair(layerId, segIdx);
-      addPair(layerId, segIdx + 1);
+      const { layerId, channel, idx } = parseChannelKey(key);
+      addPair(layerId, channel, idx);
+      addPair(layerId, channel, idx + 1);
     }
     const layers = new Map<string, { kfIdx: number; origFrame: number }[]>();
     for (const group of project.value.groups) {
       for (const layer of group.circles) {
-        const s = pairs.get(layer.id);
-        if (!s) continue;
-        const list: { kfIdx: number; origFrame: number }[] = [];
-        for (const kfIdx of s) {
-          const kf = zipChannelsToLegacy(layer)[kfIdx];
-          if (kf) list.push({ kfIdx, origFrame: kf.frame });
+        for (const channel of ['pos', 'size'] as const) {
+          const s = pairs.get(layerChanKey(layer.id, channel));
+          if (!s) continue;
+          const arr = channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+          const list: { kfIdx: number; origFrame: number }[] = [];
+          for (const kfIdx of s) {
+            const kf = arr[kfIdx];
+            if (kf) list.push({ kfIdx, origFrame: kf.frame });
+          }
+          if (list.length) layers.set(layerChanKey(layer.id, channel), list);
         }
-        if (list.length) layers.set(layer.id, list);
       }
     }
 
@@ -783,7 +814,7 @@ export class TimelineCanvasRenderer {
   // ─── Keyframe Dragging ───
 
   private moveKeyframe(
-    drag: { groupId: string; layerId: string; origFrame: number; kfIdx: number; wallLeft: number; wallRight: number; pairKey?: string },
+    drag: { groupId: string; layerId: string; origFrame: number; kfIdx: number; wallLeft: number; wallRight: number; pairKey?: string; channel?: 'pos' | 'size' },
     newFrame: number,
     shiftSnap: boolean,
   ): void {
@@ -805,19 +836,30 @@ export class TimelineCanvasRenderer {
     if (drag.pairKey) {
       moveBridgeKeyframe(drag.groupId, drag.pairKey, drag.kfIdx, clampedFrame);
     } else {
+      const channel = drag.channel ?? 'pos';
       project.value = {
         ...p,
         groups: p.groups.map(g => {
           if (g.id !== drag.groupId) return g;
           const patchLayer = (l: CircleLayer): CircleLayer => {
             if (l.id !== drag.layerId) return l;
-            // No sort needed — walls guarantee the dragged keyframe stays
-            // between its neighbors, so relative order is preserved and
-            // drag.kfIdx remains valid throughout the drag.
-            const kfs = zipChannelsToLegacy(l).map((k, i) =>
-              i === drag.kfIdx ? { ...k, frame: clampedFrame } : k
-            );
-            return { ...l, ...splitLegacyKeyframes(kfs) };
+            // Touch only the dragged channel — Position and Size are
+            // independent timelines on the data side, so a drag in one
+            // row must not move the other channel's kf.
+            if (channel === 'size') {
+              return {
+                ...l,
+                sizeKeyframes: l.sizeKeyframes.map((k, i) =>
+                  i === drag.kfIdx ? { ...k, frame: clampedFrame } : k
+                ),
+              };
+            }
+            return {
+              ...l,
+              posKeyframes: l.posKeyframes.map((k, i) =>
+                i === drag.kfIdx ? { ...k, frame: clampedFrame } : k
+              ),
+            };
           };
           return { ...g, circles: g.circles.map(c => patchLayer(c)) };
         }),
@@ -851,7 +893,9 @@ export class TimelineCanvasRenderer {
 
     const layer = group.circles.find(c => c.id === drag.layerId);
     if (!layer) return;
-    const currentKf = zipChannelsToLegacy(layer)[drag.kfIdx];
+    const channel = drag.channel ?? 'pos';
+    const arr = channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+    const currentKf = arr[drag.kfIdx];
     if (!currentKf) return;
     const currentFrame = currentKf.frame;
 
@@ -869,13 +913,13 @@ export class TimelineCanvasRenderer {
           ...g,
           circles: g.circles.map(l => {
             if (l.id !== drag.layerId) return l;
-            const kfs = zipChannelsToLegacy(l).filter((k, i) => {
-              // Drop the neighbor-at-wall that was overridden by the dragged keyframe
+            const filter = <T extends { frame: number }>(arr: T[]): T[] => arr.filter((k, i) => {
               if (onLeftWall && i !== drag.kfIdx && k.frame === drag.wallLeft) return false;
               if (onRightWall && i !== drag.kfIdx && k.frame === drag.wallRight) return false;
               return true;
             });
-            return { ...l, ...splitLegacyKeyframes(kfs) };
+            if (channel === 'size') return { ...l, sizeKeyframes: filter(l.sizeKeyframes) };
+            return { ...l, posKeyframes: filter(l.posKeyframes) };
           }),
         };
       }),
@@ -917,6 +961,7 @@ export class TimelineCanvasRenderer {
         }),
       };
     } else {
+      const channel = seg.channel ?? 'pos';
       project.value = {
         ...p,
         groups: p.groups.map(g => {
@@ -925,10 +970,20 @@ export class TimelineCanvasRenderer {
             ...g,
             circles: g.circles.map(l => {
               if (l.id !== seg.layerId) return l;
-              const kfs = [...zipChannelsToLegacy(l)];
-              kfs[seg.segIdx] = { ...kfs[seg.segIdx], frame: newStart };
-              kfs[seg.segIdx + 1] = { ...kfs[seg.segIdx + 1], frame: newEnd };
-              return { ...l, ...splitLegacyKeyframes(kfs) };
+              if (channel === 'size') {
+                const arr = l.sizeKeyframes.slice();
+                if (arr[seg.segIdx] && arr[seg.segIdx + 1]) {
+                  arr[seg.segIdx] = { ...arr[seg.segIdx], frame: newStart };
+                  arr[seg.segIdx + 1] = { ...arr[seg.segIdx + 1], frame: newEnd };
+                }
+                return { ...l, sizeKeyframes: arr };
+              }
+              const arr = l.posKeyframes.slice();
+              if (arr[seg.segIdx] && arr[seg.segIdx + 1]) {
+                arr[seg.segIdx] = { ...arr[seg.segIdx], frame: newStart };
+                arr[seg.segIdx + 1] = { ...arr[seg.segIdx + 1], frame: newEnd };
+              }
+              return { ...l, posKeyframes: arr };
             }),
           };
         }),
@@ -966,6 +1021,7 @@ export class TimelineCanvasRenderer {
       return;
     }
 
+    const channel = seg.channel ?? 'pos';
     project.value = {
       ...p,
       groups: p.groups.map(g => {
@@ -974,13 +1030,16 @@ export class TimelineCanvasRenderer {
           ...g,
           circles: g.circles.map(l => {
             if (l.id !== seg.layerId) return l;
-            const kfs = zipChannelsToLegacy(l).filter((k, i) => {
-              // Remove the wall keyframe that was overridden (not part of the segment)
-              if (startOnWall && i !== seg.segIdx && k.frame === seg.wallLeft) return false;
-              if (endOnWall && i !== seg.segIdx + 1 && k.frame === seg.wallRight) return false;
-              return true;
-            });
-            return { ...l, ...splitLegacyKeyframes(kfs) };
+            const filterFn = <T extends { frame: number }>(arr: T[]): T[] =>
+              arr.filter((k, i) => {
+                if (startOnWall && i !== seg.segIdx && k.frame === seg.wallLeft) return false;
+                if (endOnWall && i !== seg.segIdx + 1 && k.frame === seg.wallRight) return false;
+                return true;
+              });
+            if (channel === 'size') {
+              return { ...l, sizeKeyframes: filterFn(l.sizeKeyframes) };
+            }
+            return { ...l, posKeyframes: filterFn(l.posKeyframes) };
           }),
         };
       }),
@@ -1027,14 +1086,25 @@ export class TimelineCanvasRenderer {
           ...g,
           ...(nextBridges ? { bridges: nextBridges } : {}),
           circles: g.circles.map(l => {
-            const targets = m.targets.get(l.id);
-            if (!targets) return l;
-            const byIdx = new Map(targets.map(t => [t.kfIdx, t.origFrame]));
-            const kfs = zipChannelsToLegacy(l).map((k, i) => {
-              const orig = byIdx.get(i);
-              return orig === undefined ? k : { ...k, frame: orig + delta };
-            });
-            return { ...l, ...splitLegacyKeyframes(kfs) };
+            // m.targets is keyed `${layerId}|${channel}` so a layer can
+            // contribute one entry per channel. Apply each channel's
+            // delta to ITS array only.
+            const posTargets  = m.targets.get(`${l.id}|pos`);
+            const sizeTargets = m.targets.get(`${l.id}|size`);
+            if (!posTargets && !sizeTargets) return l;
+            const apply = <T extends { frame: number }>(arr: T[], targets: { kfIdx: number; origFrame: number }[] | undefined): T[] => {
+              if (!targets) return arr;
+              const byIdx = new Map(targets.map(t => [t.kfIdx, t.origFrame]));
+              return arr.map((k, i) => {
+                const orig = byIdx.get(i);
+                return orig === undefined ? k : { ...k, frame: orig + delta };
+              });
+            };
+            return {
+              ...l,
+              posKeyframes:  apply(l.posKeyframes,  posTargets),
+              sizeKeyframes: apply(l.sizeKeyframes, sizeTargets),
+            };
           }),
         };
       }),
@@ -1053,20 +1123,25 @@ export class TimelineCanvasRenderer {
     if (!m) return;
 
     const p = project.value;
-    // Build the expected "selected frames per layer" + selected kfIdx set.
-    // We need the index set so we keep the SELECTED kf on a collision and
-    // drop the unselected neighbor (merge), not the other way around.
-    const selectedFramesByLayer = new Map<string, Set<number>>();
-    const selectedIdxByLayer = new Map<string, Set<number>>();
-    for (const [layerId, targets] of m.targets) {
+    // Build the expected "selected frames per layer-channel" + selected
+    // kfIdx set. We need the index set so a collision keeps the selected
+    // kf and drops the unselected neighbor (merge), not the other way
+    // around. Channels are independent so a Position kf at frame N and a
+    // Size kf at frame N never merge with each other.
+    type ChanSel = { fset: Set<number>; iset: Set<number> };
+    const selectedByLayerChan = new Map<string, ChanSel>(); // key = `${layerId}|${channel}`
+    const parseLayerChan = (k: string): { layerId: string; channel: 'pos' | 'size' } => {
+      const i = k.lastIndexOf('|');
+      return { layerId: k.slice(0, i), channel: k.slice(i + 1) as 'pos' | 'size' };
+    };
+    for (const [k, targets] of m.targets) {
       const fset = new Set<number>();
       const iset = new Set<number>();
       for (const t of targets) {
         fset.add(t.origFrame + m.lastDelta);
         iset.add(t.kfIdx);
       }
-      selectedFramesByLayer.set(layerId, fset);
-      selectedIdxByLayer.set(layerId, iset);
+      selectedByLayerChan.set(k, { fset, iset });
     }
 
     // Bridge equivalent: per (groupId, pairKey) collect selected frames + idx.
@@ -1106,17 +1181,23 @@ export class TimelineCanvasRenderer {
           ...g,
           ...(nextBridges ? { bridges: nextBridges } : {}),
           circles: g.circles.map(l => {
-            const selFrames = selectedFramesByLayer.get(l.id);
-            const selIdx = selectedIdxByLayer.get(l.id);
-            if (!selFrames || !selIdx) return l;
-            // Keep every selected keyframe; drop any unselected keyframe that
-            // now sits on the same frame as a selected one (drag-n-stop-n-merge).
-            const kept = zipChannelsToLegacy(l).filter((k, i) => {
-              if (selIdx.has(i)) return true;
-              return !selFrames.has(k.frame);
-            });
-            kept.sort((a, b) => a.frame - b.frame);
-            return { ...l, ...splitLegacyKeyframes(kept) };
+            // Apply the merge-on-collision rule per channel: a Position
+            // kf can only "absorb" another Position kf, never a Size kf
+            // at the same frame.
+            const dedupe = <T extends { frame: number }>(arr: T[], sel: ChanSel | undefined): T[] => {
+              if (!sel) return arr;
+              const kept = arr.filter((k, i) => sel.iset.has(i) || !sel.fset.has(k.frame));
+              kept.sort((a, b) => a.frame - b.frame);
+              return kept;
+            };
+            const posSel  = selectedByLayerChan.get(`${l.id}|pos`);
+            const sizeSel = selectedByLayerChan.get(`${l.id}|size`);
+            if (!posSel && !sizeSel) return l;
+            return {
+              ...l,
+              posKeyframes:  dedupe(l.posKeyframes,  posSel),
+              sizeKeyframes: dedupe(l.sizeKeyframes, sizeSel),
+            };
           }),
         };
       }),
@@ -1124,28 +1205,33 @@ export class TimelineCanvasRenderer {
 
     // Rebuild the multi-keyframe set from the post-move state, so
     // subsequent drags operate on the keyframes that actually moved.
+    // Channels stay independent — a Position kf and a Size kf at the
+    // same frame are two different selections.
     const newKfSet = new Set<string>();
     for (const group of project.value.groups) {
       for (const layer of group.circles) {
-        const selFrames = selectedFramesByLayer.get(layer.id);
-        if (!selFrames) continue;
-        zipChannelsToLegacy(layer).forEach((k, i) => {
-          if (selFrames.has(k.frame)) newKfSet.add(kfKey(layer.id, i));
-        });
+        for (const channel of ['pos', 'size'] as const) {
+          const sel = selectedByLayerChan.get(`${layer.id}|${channel}`);
+          if (!sel) continue;
+          const arr = channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+          arr.forEach((k, i) => {
+            if (sel.fset.has(k.frame)) newKfSet.add(kfKey(layer.id, channel, i));
+          });
+        }
       }
     }
     const newSegSet = new Set<string>();
     for (const key of selectedMultiSegments.value) {
-      const [layerId] = key.split(':');
-      const selFrames = selectedFramesByLayer.get(layerId);
-      if (!selFrames) continue;
+      const { layerId, channel } = parseChannelKey(key);
+      const sel = selectedByLayerChan.get(`${layerId}|${channel}`);
+      if (!sel) continue;
       for (const group of project.value.groups) {
         const layer = group.circles.find(c => c.id === layerId);
         if (!layer) continue;
-        for (let i = 0; i < zipChannelsToLegacy(layer).length - 1; i++) {
-          if (selFrames.has(zipChannelsToLegacy(layer)[i].frame) &&
-              selFrames.has(zipChannelsToLegacy(layer)[i + 1].frame)) {
-            newSegSet.add(segKey(layerId, i));
+        const arr = channel === 'size' ? layer.sizeKeyframes : layer.posKeyframes;
+        for (let i = 0; i < arr.length - 1; i++) {
+          if (sel.fset.has(arr[i].frame) && sel.fset.has(arr[i + 1].frame)) {
+            newSegSet.add(segKey(layerId, channel, i));
           }
         }
         break;
@@ -1219,29 +1305,52 @@ export class TimelineCanvasRenderer {
     for (const group of project.value.groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of visibleCircles(group)) {
-        const rowTop = trackY;
-        const rowBottom = trackY + trackH;
-        const vOverlap = !(bottom < rowTop || top > rowBottom);
-        if (vOverlap) {
-          const layerKfIdx = new Set<number>();
-          for (let ki = 0; ki < zipChannelsToLegacy(layer).length; ki++) {
-            const kfx = this.frameToX(zipChannelsToLegacy(layer)[ki].frame);
-            if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
-              kfs.add(kfKey(layer.id, ki));
-              layerKfIdx.add(ki);
+        trackY += trackH; // Item header row
+        if (!isItemExpanded(group.id, layer.id)) continue;
+        // Position row pickup
+        {
+          const rowTop = trackY;
+          const rowBottom = trackY + trackH;
+          if (!(bottom < rowTop || top > rowBottom)) {
+            const inSet = new Set<number>();
+            for (let ki = 0; ki < layer.posKeyframes.length; ki++) {
+              const kfx = this.frameToX(layer.posKeyframes[ki].frame);
+              if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
+                kfs.add(kfKey(layer.id, 'pos', ki));
+                inSet.add(ki);
+              }
+            }
+            for (let si = 0; si < layer.posKeyframes.length - 1; si++) {
+              if (!inSet.has(si) || !inSet.has(si + 1)) continue;
+              const a = layer.posKeyframes[si], b = layer.posKeyframes[si + 1];
+              if (a.x === b.x && a.y === b.y) continue;
+              segs.add(segKey(layer.id, 'pos', si));
             }
           }
-          for (let si = 0; si < zipChannelsToLegacy(layer).length - 1; si++) {
-            if (!layerKfIdx.has(si) || !layerKfIdx.has(si + 1)) continue;
-            const kf = zipChannelsToLegacy(layer)[si];
-            const nextKf = zipChannelsToLegacy(layer)[si + 1];
-            if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
-            segs.add(segKey(layer.id, si));
+        }
+        trackY += trackH; // → Size row
+        {
+          const rowTop = trackY;
+          const rowBottom = trackY + trackH;
+          if (!(bottom < rowTop || top > rowBottom)) {
+            const inSet = new Set<number>();
+            for (let ki = 0; ki < layer.sizeKeyframes.length; ki++) {
+              const kfx = this.frameToX(layer.sizeKeyframes[ki].frame);
+              if (kfx >= left - DIAMOND_SIZE && kfx <= right + DIAMOND_SIZE) {
+                kfs.add(kfKey(layer.id, 'size', ki));
+                inSet.add(ki);
+              }
+            }
+            for (let si = 0; si < layer.sizeKeyframes.length - 1; si++) {
+              if (!inSet.has(si) || !inSet.has(si + 1)) continue;
+              const a = layer.sizeKeyframes[si], b = layer.sizeKeyframes[si + 1];
+              if (a.radius === b.radius) continue;
+              segs.add(segKey(layer.id, 'size', si));
+            }
           }
         }
-        trackY += trackH;
-        // Bridge sub-rows: pick up bridge kfs/segs in the box.
-        if (isLayerBridgesExpanded(group.id, layer.id)) {
+        trackY += trackH; // → past Size row
+        {
           const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
           for (const tid of targets) {
             const pairKey = bridgePairKey(layer.id, tid);
@@ -1278,7 +1387,7 @@ export class TimelineCanvasRenderer {
 
   // ─── Hit Testing ───
 
-  private hitTestKeyframe(x: number, y: number): { groupId: string; layerId: string; frame: number; kfIdx: number } | null {
+  private hitTestKeyframe(x: number, y: number): { groupId: string; layerId: string; frame: number; kfIdx: number; channel: 'pos' | 'size' } | null {
     const groups = project.value.groups;
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let trackY = RULER_HEIGHT - this.scrollY;
@@ -1286,19 +1395,29 @@ export class TimelineCanvasRenderer {
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of visibleCircles(group)) {
-        const cy = trackY + trackH / 2;
-        for (let ki = 0; ki < zipChannelsToLegacy(layer).length; ki++) {
-          const kf = zipChannelsToLegacy(layer)[ki];
+        trackY += trackH; // Item header row
+        if (!isItemExpanded(group.id, layer.id)) continue;
+        // Position row: hit-test against posKeyframes.
+        const posCY = trackY + trackH / 2;
+        for (let ki = 0; ki < layer.posKeyframes.length; ki++) {
+          const kf = layer.posKeyframes[ki];
           const kx = this.frameToX(kf.frame);
-          if (Math.abs(x - kx) < DIAMOND_SIZE + 3 && Math.abs(y - cy) < DIAMOND_SIZE + 3) {
-            return { groupId: group.id, layerId: layer.id, frame: kf.frame, kfIdx: ki };
+          if (Math.abs(x - kx) < DIAMOND_SIZE + 3 && Math.abs(y - posCY) < DIAMOND_SIZE + 3) {
+            return { groupId: group.id, layerId: layer.id, frame: kf.frame, kfIdx: ki, channel: 'pos' };
           }
         }
-        trackY += trackH;
-        if (isLayerBridgesExpanded(group.id, layer.id)) {
-          const tCount = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid)).length;
-          trackY += tCount * trackH;
+        trackY += trackH; // → trackY at Size row
+        const sizeCY = trackY + trackH / 2;
+        for (let ki = 0; ki < layer.sizeKeyframes.length; ki++) {
+          const kf = layer.sizeKeyframes[ki];
+          const kx = this.frameToX(kf.frame);
+          if (Math.abs(x - kx) < DIAMOND_SIZE + 3 && Math.abs(y - sizeCY) < DIAMOND_SIZE + 3) {
+            return { groupId: group.id, layerId: layer.id, frame: kf.frame, kfIdx: ki, channel: 'size' };
+          }
         }
+        trackY += trackH; // → trackY at next layer (after Size row)
+        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        trackY += targets.length * trackH;
       }
     }
     return null;
@@ -1307,7 +1426,7 @@ export class TimelineCanvasRenderer {
   /** Hit-test the diamonds on expanded bridge sub-rows. Walks tracks the
    *  same way `hitTestKeyframe` does, but skips layer keyframes and only
    *  checks `group.bridges[pairKey]` on each open bridge row. */
-  private hitTestBridgeKeyframe(x: number, y: number): { groupId: string; pairKey: string; frame: number; kfIdx: number } | null {
+  private hitTestBridgeKeyframe(x: number, y: number): { groupId: string; layerId: string; pairKey: string; frame: number; kfIdx: number } | null {
     const groups = project.value.groups;
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let trackY = RULER_HEIGHT - this.scrollY;
@@ -1315,9 +1434,12 @@ export class TimelineCanvasRenderer {
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of visibleCircles(group)) {
+        trackY += trackH; // Item header row
+        if (!isItemExpanded(group.id, layer.id)) continue;
         trackY += trackH;
-        if (!isLayerBridgesExpanded(group.id, layer.id)) continue;
+        trackY += trackH; // past Size row
         const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        if (targets.length === 0) continue;
         for (const tid of targets) {
           const pairKey = bridgePairKey(layer.id, tid);
           const cy = trackY + trackH / 2;
@@ -1326,7 +1448,7 @@ export class TimelineCanvasRenderer {
             const kf = kfs[ki];
             const kx = this.frameToX(kf.frame);
             if (Math.abs(x - kx) < DIAMOND_SIZE + 3 && Math.abs(y - cy) < DIAMOND_SIZE + 3) {
-              return { groupId: group.id, pairKey, frame: kf.frame, kfIdx: ki };
+              return { groupId: group.id, layerId: layer.id, pairKey, frame: kf.frame, kfIdx: ki };
             }
           }
           trackY += trackH;
@@ -1337,7 +1459,7 @@ export class TimelineCanvasRenderer {
   }
 
   /** Hit-test segment lines on expanded bridge sub-rows. */
-  private hitTestBridgeSegment(x: number, y: number): { groupId: string; pairKey: string; segIdx: number } | null {
+  private hitTestBridgeSegment(x: number, y: number): { groupId: string; layerId: string; pairKey: string; segIdx: number } | null {
     const groups = project.value.groups;
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let trackY = RULER_HEIGHT - this.scrollY;
@@ -1346,9 +1468,12 @@ export class TimelineCanvasRenderer {
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of visibleCircles(group)) {
+        trackY += trackH; // Item header row
+        if (!isItemExpanded(group.id, layer.id)) continue;
         trackY += trackH;
-        if (!isLayerBridgesExpanded(group.id, layer.id)) continue;
+        trackY += trackH; // past Size row
         const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        if (targets.length === 0) continue;
         for (const tid of targets) {
           const pairKey = bridgePairKey(layer.id, tid);
           if (y >= trackY && y < trackY + trackH) {
@@ -1356,7 +1481,7 @@ export class TimelineCanvasRenderer {
             for (let i = 0; i < arr.length - 1; i++) {
               if (arr[i].value === arr[i + 1].value) continue;
               if (clickFrame > arr[i].frame + 0.3 && clickFrame < arr[i + 1].frame - 0.3) {
-                return { groupId: group.id, pairKey, segIdx: i };
+                return { groupId: group.id, layerId: layer.id, pairKey, segIdx: i };
               }
             }
           }
@@ -1367,7 +1492,7 @@ export class TimelineCanvasRenderer {
     return null;
   }
 
-  private hitTestSegment(x: number, y: number): { groupId: string; layerId: string; segmentIdx: number } | null {
+  private hitTestSegment(x: number, y: number): { groupId: string; layerId: string; segmentIdx: number; channel: 'pos' | 'size' } | null {
     const groups = project.value.groups;
     const trackH = showEasingCurves.value ? TRACK_HEIGHT_CURVES : TRACK_HEIGHT_NORMAL;
     let trackY = RULER_HEIGHT - this.scrollY;
@@ -1378,25 +1503,36 @@ export class TimelineCanvasRenderer {
     for (const group of groups) {
       trackY += GROUP_HEADER_HEIGHT;
       for (const layer of visibleCircles(group)) {
-        const cy = trackY + trackH / 2;
-        if (Math.abs(y - cy) < trackH / 2) {
-          for (let i = 0; i < zipChannelsToLegacy(layer).length - 1; i++) {
-            const kf = zipChannelsToLegacy(layer)[i];
-            const nextKf = zipChannelsToLegacy(layer)[i + 1];
-            // Skip segment if keyframes have identical values (no transition)
-            if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
-            const f1 = kf.frame;
-            const f2 = nextKf.frame;
-            if (clickFrame > f1 + 0.3 && clickFrame < f2 - 0.3) {
-              return { groupId: group.id, layerId: layer.id, segmentIdx: i };
+        trackY += trackH; // Item header row
+        if (!isItemExpanded(group.id, layer.id)) continue;
+        // Position row segments
+        const posCY = trackY + trackH / 2;
+        if (Math.abs(y - posCY) < trackH / 2) {
+          for (let i = 0; i < layer.posKeyframes.length - 1; i++) {
+            const kf = layer.posKeyframes[i];
+            const next = layer.posKeyframes[i + 1];
+            // Skip flat segments — same x AND y means no animation visible.
+            if (kf.x === next.x && kf.y === next.y) continue;
+            if (clickFrame > kf.frame + 0.3 && clickFrame < next.frame - 0.3) {
+              return { groupId: group.id, layerId: layer.id, segmentIdx: i, channel: 'pos' };
             }
           }
         }
-        trackY += trackH;
-        if (isLayerBridgesExpanded(group.id, layer.id)) {
-          const tCount = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid)).length;
-          trackY += tCount * trackH;
+        trackY += trackH; // → trackY at Size row
+        const sizeCY = trackY + trackH / 2;
+        if (Math.abs(y - sizeCY) < trackH / 2) {
+          for (let i = 0; i < layer.sizeKeyframes.length - 1; i++) {
+            const kf = layer.sizeKeyframes[i];
+            const next = layer.sizeKeyframes[i + 1];
+            if (kf.radius === next.radius) continue;
+            if (clickFrame > kf.frame + 0.3 && clickFrame < next.frame - 0.3) {
+              return { groupId: group.id, layerId: layer.id, segmentIdx: i, channel: 'size' };
+            }
+          }
         }
+        trackY += trackH; // past Size row
+        const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        trackY += targets.length * trackH;
       }
     }
     return null;
@@ -1524,9 +1660,11 @@ export class TimelineCanvasRenderer {
       } else if (selLayer && selSegment !== null) {
         for (const g of groups) {
           const l = g.circles.find(c => c.id === selLayer);
-          if (l && zipChannelsToLegacy(l)[selSegment] && zipChannelsToLegacy(l)[selSegment + 1]) {
-            consider(zipChannelsToLegacy(l)[selSegment].frame);
-            consider(zipChannelsToLegacy(l)[selSegment + 1].frame);
+          if (!l) continue;
+          const arr = selSegment.channel === 'size' ? l.sizeKeyframes : l.posKeyframes;
+          if (arr[selSegment.idx] && arr[selSegment.idx + 1]) {
+            consider(arr[selSegment.idx].frame);
+            consider(arr[selSegment.idx + 1].frame);
             break;
           }
         }
@@ -1607,10 +1745,17 @@ export class TimelineCanvasRenderer {
     let trackY = RULER_HEIGHT - this.scrollY;
 
     for (const group of groups) {
-      const isGroupSel = selGroup === group.id;
+      // Only "group-selected" reads as accent on the header — a layer
+      // selection inside the group should NOT spill the orange tint up
+      // to the parent group row. selectedGroupId follows the active
+      // layer for editor-context reasons, but the visual cue belongs
+      // strictly to the group's own row.
+      const isGroupExplicitSel = selGroup === group.id
+        && selectedLayerId.value === null
+        && selectedBridge.value === null;
 
       // Group header row
-      ctx.fillStyle = isGroupSel ? accent(0.06) : fg(0.02);
+      ctx.fillStyle = isGroupExplicitSel ? accent(0.06) : fg(0.02);
       ctx.fillRect(0, trackY, W, GROUP_HEADER_HEIGHT);
       // Bottom border
       ctx.beginPath(); ctx.moveTo(0, trackY + GROUP_HEADER_HEIGHT);
@@ -1656,16 +1801,49 @@ export class TimelineCanvasRenderer {
 
       // Layer tracks
       for (const layer of visibleCircles(group)) {
+        const layerHeaderY = trackY;
+        trackY += trackH; // Item header row
+        // Hairline at the Item header's bottom edge — drawn even when
+        // the item is collapsed so every row in the timeline reads as a
+        // discrete band, matching the sidebar's row separation.
+        ctx.fillStyle = fg(0.04);
+        ctx.fillRect(0, layerHeaderY + trackH - 1, W, 1);
+        if (!isItemExpanded(group.id, layer.id)) continue;
         const isLayerSel = selLayer === layer.id;
         const isLayerMulti = effectiveMultiLayers.value.has(layer.id);
+        // A bridge selection lives at the bridge sub-row level, but the
+        // whole owning item's block should still tint as "selected" —
+        // matching the sidebar's `blockSelected` rule. We own the bridge
+        // when one of THIS layer's relation targets matches the
+        // bridge's pair key.
+        const _bridgeSel = selectedBridge.value;
+        const isBridgeInLayer = !!(_bridgeSel
+          && _bridgeSel.groupId === group.id
+          && _bridgeSel.layerId === layer.id);
         const cy = trackY + trackH / 2;
 
-        // Track bg — same muted accent tint for the primary layer and any
-        // layer promoted into the multi-selection, so the timeline rows stay
-        // in lockstep with the sidebar's active state.
-        if (isLayerSel || isLayerMulti) {
+        // Unified block highlight — header + Position + Size +
+        // (expanded) bridges all share the same muted accent fill so
+        // the whole layer block reads as one stack in the timeline,
+        // matching the sidebar.
+        if (isLayerSel || isLayerMulti || isBridgeInLayer) {
+          let blockRows = 1; // item header
+          if (isItemExpanded(group.id, layer.id)) {
+            blockRows += CHANNEL_ROWS_PER_LAYER;
+            const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+            blockRows += targets.length;
+          }
           ctx.fillStyle = accent(0.04);
-          ctx.fillRect(0, trackY, W, trackH);
+          ctx.fillRect(0, layerHeaderY, W, trackH * blockRows);
+          // "Double dim" on the Item header row when no specific
+          // channel is picked — that's the visual cue that the
+          // header itself is the active row in this state. (When a
+          // channel is picked, the brighter accent goes on that
+          // channel's row instead, see below.)
+          if (isLayerSel && selectedChannel.value === null && !multiActive) {
+            ctx.fillStyle = accent(0.04);
+            ctx.fillRect(0, layerHeaderY, W, trackH);
+          }
         }
 
         // Track bottom divider — fillRect at the row's last pixel (not a
@@ -1677,24 +1855,37 @@ export class TimelineCanvasRenderer {
         ctx.fillStyle = fg(0.04);
         ctx.fillRect(0, trackY + trackH - 1, W, 1);
 
-        // ── Segments ──
-        for (let i = 0; i < zipChannelsToLegacy(layer).length - 1; i++) {
-          const kf = zipChannelsToLegacy(layer)[i];
-          const nextKf = zipChannelsToLegacy(layer)[i + 1];
+        // Channel-row "double dim": only when its channel is the
+        // explicit active focus. Item-header focus tints the header
+        // row instead (above), and Pos+Size stay at the simple block
+        // tint so a single row reads as the active target.
+        const isPosRowOn = isLayerSel && selectedChannel.value === 'pos';
+        if (isPosRowOn && !multiActive) {
+          ctx.fillStyle = accent(0.04);
+          ctx.fillRect(0, trackY, W, trackH);
+        }
 
-          // Skip segment if keyframes have identical values (no transition)
-          if (kf.x === nextKf.x && kf.y === nextKf.y && kf.radius === nextKf.radius) continue;
-
+        // ── Position-row segments ──
+        for (let i = 0; i < layer.posKeyframes.length - 1; i++) {
+          const kf = layer.posKeyframes[i];
+          const nextKf = layer.posKeyframes[i + 1];
           const x1 = this.frameToX(kf.frame);
           const x2 = this.frameToX(nextKf.frame);
           const segW = x2 - x1;
           if (x2 < 0 || x1 > W) continue;
 
-          const isSegMultiSel = selectedMultiSegments.value.has(segKey(layer.id, i));
+          // Flat segments — no x/y change between consecutive kfs — get
+          // no connection line at all. Showing a hairline implied "this
+          // segment exists" even when nothing animates, which read as
+          // visual noise. The diamonds at each kf still tell the user
+          // there are kfs at those frames.
+          if (kf.x === nextKf.x && kf.y === nextKf.y) continue;
+
+          const isSegMultiSel = selectedMultiSegments.value.has(segKey(layer.id, 'pos', i));
           // While a multi-selection is active, only multi-selected segments
           // read as selected — the layer's "currently-selected segment"
           // orange is suppressed so everything else dims to gray.
-          const isSegSel = multiActive ? isSegMultiSel : ((isLayerSel && selSegment === i) || isSegMultiSel);
+          const isSegSel = multiActive ? isSegMultiSel : ((isLayerSel && selSegment?.channel === 'pos' && selSegment.idx === i) || isSegMultiSel);
           const tooNarrow = segW < DIAMOND_SIZE * 2;
 
           // Segment highlight
@@ -1716,20 +1907,19 @@ export class TimelineCanvasRenderer {
             const curveTop = trackY + PAD;
             const steps = Math.max(12, Math.min(60, Math.floor(segW / 2)));
 
-            // Properties to graph: [key, startVal, endVal, color]
+            // Position-channel curves only (x, y) — radius lives on the
+            // Size row's own easing-curve overlay (rendered below).
             const props: [string, number, number, string][] = [
               ['x', kf.x, nextKf.x, '#ff6b6b'],       // red
               ['y', kf.y, nextKf.y, '#51cf66'],       // green
-              ['r', kf.radius, nextKf.radius, '#339af0'], // blue
             ];
 
-            // Compute global range across this layer's keyframes for normalization
-            // Use the range visible across ALL segments so curves stay consistent
-            const allKfs = zipChannelsToLegacy(layer);
+            // Range computed across all Position kfs so curves stay
+            // consistent segment to segment.
             let globalMin = Infinity, globalMax = -Infinity;
-            for (const k of allKfs) {
-              globalMin = Math.min(globalMin, k.x, k.y, k.radius);
-              globalMax = Math.max(globalMax, k.x, k.y, k.radius);
+            for (const k of layer.posKeyframes) {
+              globalMin = Math.min(globalMin, k.x, k.y);
+              globalMax = Math.max(globalMax, k.x, k.y);
             }
             // Add some padding to the range
             const range = globalMax - globalMin || 1;
@@ -1783,9 +1973,11 @@ export class TimelineCanvasRenderer {
             // as heavier than the text around it. #6b6b6b on white is a
             // 42% gray — too strong against the panel fill.
             const dimLine = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
-            // Layer-orange tint is suppressed while a multi-selection is
-            // active so only the actual multi-set keeps the accent color.
-            const useLayerAccent = isLayerSel && !multiActive;
+            // Position-row segment line: orange when Position is the
+            // active focus, or when the layer is the active focus
+            // (no specific channel picked). Multi-selection suppresses
+            // the tint so only the multi-set keeps the accent.
+            const useLayerAccent = isPosRowOn && !multiActive;
             // Dark-mode glow on the actually-selected segment only — keeps
             // layer-accent lines calm when a layer has many segments.
             const glowDark = resolvedTheme.value === 'dark' && isSegSel;
@@ -1807,28 +1999,29 @@ export class TimelineCanvasRenderer {
         }
 
         // ── Keyframe diamonds ──
-        for (let ki = 0; ki < zipChannelsToLegacy(layer).length; ki++) {
-          const kf = zipChannelsToLegacy(layer)[ki];
+        // ── Position-row diamonds ──
+        for (let ki = 0; ki < layer.posKeyframes.length; ki++) {
+          const kf = layer.posKeyframes[ki];
           const x = this.frameToX(kf.frame);
           if (x < -DIAMOND_SIZE * 2 || x > W + DIAMOND_SIZE * 2) continue;
 
           const isOnPlayhead = kf.frame === frame;
-          const isDraggingThis = this.mode === 'drag-kf' && this.dragKf?.layerId === layer.id && this.dragKf?.kfIdx === ki;
+          const isDraggingThis = this.mode === 'drag-kf' && this.dragKf?.layerId === layer.id && this.dragKf?.kfIdx === ki && this.dragKf?.channel === 'pos';
           // Use the effective set so segment-multi-select also lights up
           // its boundary kfs as selected — matches the user's mental model
           // that "the segment between A and B" implies "A and B too".
-          const isKfMultiSel = effectiveMultiKeyframes.value.has(kfKey(layer.id, ki));
-          // While a multi-selection is active, only multi-selected diamonds
-          // keep the accent color. Otherwise the whole selected layer stays
-          // orange (existing single-select behavior).
-          const isKfHighlighted = multiActive ? isKfMultiSel : (isLayerSel || isKfMultiSel);
+          const isKfMultiSel = effectiveMultiKeyframes.value.has(kfKey(layer.id, 'pos', ki));
+          // Position diamonds light up when Position is on (its
+          // channel picked or layer-level "edit anything" focus).
+          const isKfHighlighted = multiActive ? isKfMultiSel
+            : ((isPosRowOn) || isKfMultiSel);
           const size = (isKfHighlighted ? DIAMOND_SIZE + 1 : DIAMOND_SIZE) + (isDraggingThis ? 2 : 0);
 
-          // Glow — when a multi-selection is active, only kfs in the set
-          // get the playhead halo; the primary-layer fallback is suppressed
-          // so out-of-selection kfs don't read as active. Otherwise the
-          // selected layer's playhead kf glows as before.
-          const isActiveOnPlayhead = isOnPlayhead && (multiActive ? isKfMultiSel : isLayerSel);
+          // Glow at the playhead — only fires on kfs that ARE highlighted
+          // (the active channel). Picking Size shouldn't add a glow to
+          // a Position kf at the same frame, even though the playhead
+          // line still passes through both rows.
+          const isActiveOnPlayhead = isOnPlayhead && isKfHighlighted;
           if (isActiveOnPlayhead) {
             ctx.save();
             ctx.translate(x, cy); ctx.rotate(Math.PI / 4);
@@ -1865,18 +2058,108 @@ export class TimelineCanvasRenderer {
           ctx.restore();
         }
 
+        // ── Size sub-row ──
+        // Renders the size channel as a peer of Position: segment lines
+        // (always-on hairlines so the row reads as a timeline even when
+        // the radius doesn't change), full segment / kf selection chrome
+        // matching the Position row, and accent treatment for whichever
+        // one is the currently-selected channel.
+        const sizeRowY = trackY + trackH;
+        const sizeCY = sizeRowY + trackH / 2;
+        const dimDiamond = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
+        const dimLine = resolvedTheme.value === 'light' ? '#bab5ad' : '#6b6b6b';
+        // Faint divider under the Size row (keeps row separation crisp).
+        ctx.fillStyle = fg(0.04);
+        ctx.fillRect(0, sizeRowY + trackH - 1, W, 1);
+        // Size row "double dim": only when Size is the explicit active
+        // channel. Mirrors the Position-row treatment so exactly one
+        // row reads as "currently editing" at a time.
+        const isSizeRowOn = isLayerSel && selectedChannel.value === 'size';
+        if (isSizeRowOn && !multiActive) {
+          ctx.fillStyle = accent(0.04);
+          ctx.fillRect(0, sizeRowY, W, trackH);
+        }
+        // Segment lines + selection rects, matching the Position pass.
+        for (let i = 0; i < layer.sizeKeyframes.length - 1; i++) {
+          const a = layer.sizeKeyframes[i];
+          const b = layer.sizeKeyframes[i + 1];
+          const x1 = this.frameToX(a.frame);
+          const x2 = this.frameToX(b.frame);
+          const segW = x2 - x1;
+          if (x2 < 0 || x1 > W) continue;
+
+          const isSegMultiSel = selectedMultiSegments.value.has(segKey(layer.id, 'size', i));
+          const isSegSel = multiActive ? isSegMultiSel
+            : ((isLayerSel && selSegment?.channel === 'size' && selSegment.idx === i) || isSegMultiSel);
+          const tooNarrow = segW < DIAMOND_SIZE * 2;
+          if (isSegSel && !tooNarrow) {
+            ctx.fillStyle = accent(0.08);
+            const r = 3;
+            this.roundRect(ctx, x1 + 1, sizeRowY + 3, segW - 2, trackH - 6, r);
+            ctx.fill();
+            ctx.strokeStyle = accent(0.25);
+            ctx.lineWidth = 1;
+            this.roundRect(ctx, x1 + 1, sizeRowY + 3, segW - 2, trackH - 6, r);
+            ctx.stroke();
+          }
+          // No connection line on flat (radius-unchanged) segments —
+          // matches the Position-row rule. Diamonds at each end still
+          // mark that kfs exist.
+          if (a.radius === b.radius) continue;
+          const useAccent = (isSizeRowOn && !multiActive) || isSegSel;
+          ctx.beginPath();
+          ctx.moveTo(x1, sizeCY);
+          ctx.lineTo(x2, sizeCY);
+          ctx.strokeStyle = useAccent ? '#ff6b35' : dimLine;
+          ctx.lineWidth = isSegSel ? 2.5 : 2;
+          ctx.stroke();
+        }
+        for (let ki = 0; ki < layer.sizeKeyframes.length; ki++) {
+          const kf = layer.sizeKeyframes[ki];
+          const x = this.frameToX(kf.frame);
+          if (x < -DIAMOND_SIZE * 2 || x > W + DIAMOND_SIZE * 2) continue;
+          const isMulti = effectiveMultiKeyframes.value.has(kfKey(layer.id, 'size', ki));
+          const isHi = multiActive ? isMulti : (isSizeRowOn || isMulti);
+          const size = isHi ? DIAMOND_SIZE + 1 : DIAMOND_SIZE;
+          const isOnPlayhead = kf.frame === frame;
+          const isActive = isOnPlayhead && isHi;
+          if (isActive) {
+            ctx.save();
+            ctx.translate(x, sizeCY); ctx.rotate(Math.PI / 4);
+            ctx.fillStyle = '#ff6b35'; ctx.globalAlpha = 0.12;
+            ctx.fillRect(-size - 3, -size - 3, (size + 3) * 2, (size + 3) * 2);
+            ctx.globalAlpha = 1; ctx.restore();
+          }
+          ctx.save();
+          ctx.translate(x, sizeCY); ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = isHi ? '#ff6b35' : dimDiamond;
+          ctx.fillRect(-size / 2, -size / 2, size, size);
+          const light = resolvedTheme.value === 'light';
+          if (!(isHi && light)) {
+            ctx.strokeStyle = isHi ? fg(0.5) : fg(0.15);
+            ctx.lineWidth = isActive ? 1.5 : 0.5;
+            ctx.strokeRect(-size / 2, -size / 2, size, size);
+          }
+          ctx.restore();
+        }
+
         trackY += trackH;
 
-        // ── Bridge tracks (when this layer's bridges sub-list is open) ──
-        // Each connection from this layer gets its own track row, drawn
-        // immediately under the parent layer. Visualisation-only for now —
-        // hit-testing/drag for bridge keyframes lives in a follow-up.
-        if (isLayerBridgesExpanded(group.id, layer.id)) {
-          const targets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        trackY += trackH; // Size sub-row (Position is the primary kf-row above)
+
+        // ── Bridge sub-rows ──
+        // Each bridge gets its own row directly under Position+Size when
+        // the item is expanded. No intermediate "Bridges" header.
+        const _bridgeTargets = layer.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
+        if (_bridgeTargets.length === 0) {
+          continue;
+        }
+        {
+          const targets = _bridgeTargets;
           for (const tid of targets) {
             const pairKey = bridgePairKey(layer.id, tid);
             const sel = selectedBridge.value;
-            const isBridgeSel = sel?.groupId === group.id && sel?.pairKey === pairKey;
+            const isBridgeSel = sel?.groupId === group.id && sel?.pairKey === pairKey && sel?.layerId === layer.id;
             const hov = hoveredBridge.value;
             const isBridgeHov = hov?.groupId === group.id && hov?.pairKey === pairKey;
             const bcy = trackY + trackH / 2;

@@ -195,7 +195,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  padding-right: 6px;
   /* Diagonal 1px stripes — marks the header as a non-track spacer so
      the eye doesn't try to read content there. The pattern is clipped
      to the content-box so the 1px padding stays bare on every edge. */
@@ -279,12 +278,15 @@
 }
 
 .layer-group-header.selected .layer-group-chevron {
-  color: var(--text-bright);
+  color: var(--accent);
   opacity: 1;
 }
-
 .layer-group-header.selected .layer-group-chevron:hover {
-  background: var(--fg-a-06);
+  background: var(--accent-hover);
+  opacity: 1;
+}
+[data-theme="light"] .layer-group-header.selected .layer-group-chevron {
+  color: var(--text-bright);
 }
 
 .layer-group-header.selected .layer-group-name,
@@ -354,14 +356,15 @@
 
 /* Hovering anywhere on the row lifts the chevron — same affordance as
    showing the delete button on item hover. Direct chevron hover lifts
-   it further. */
-.layer-group-header:hover:not(.selected) .layer-group-chevron {
+   it further. Mirrors the layer-item-chevron pattern so both row
+   types share the same hover feel regardless of selected state. */
+.layer-group-header:hover .layer-group-chevron {
   opacity: 0.5;
 }
 
-.layer-group-header:not(.selected) .layer-group-chevron:hover {
+.layer-group-chevron:hover {
   opacity: 0.65;
-  background: var(--fg-a-06);
+  background: var(--fg-a-04);
 }
 
 .layer-group-chevron:focus-visible {
@@ -557,13 +560,77 @@
    chrome (hover, selection, accent stripe) so selection feedback is
    consistent with the rest of the list. */
 .layer-bridge-item {
-  padding-left: 46px;
+  padding-left: 44px;
   height: 28px;
   font-size: var(--fs-sm);
   color: var(--text-dim);
+  gap: 6px;
 }
+.layer-bridge-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 .layer-bridge-item.primary {
   color: var(--accent);
+}
+
+/* Channel sub-rows — Position + Size, always under each circle layer.
+   Matches the bridge sub-row indent and quiet type; the label sits in
+   uppercase tabular type to read as a system axis rather than a name. */
+.layer-channel-item {
+  padding-left: 44px;
+  height: 28px;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+/* Right-aligned interpolated-value readout. Muted so it reads as
+   metadata next to the channel label, mono-numbers so the digits
+   stay aligned across rows. */
+.layer-channel-readout {
+  margin-left: auto;
+  font-family: 'DM Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  opacity: 0.65;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.layer-channel-item.primary .layer-channel-readout,
+.layer-bridge-item.primary .layer-channel-readout {
+  color: var(--accent);
+  opacity: 0.9;
+}
+/* Bridges sub-header sits at the same depth as Position / Size — it
+   is a disclosure for the bridge rows nested another level below. */
+.layer-bridges-header {
+  padding-left: 44px;
+}
+.layer-bridges-header .layer-item-chevron {
+  /* Inline chevron rendered via raw <NavArrowDown> — pad it back to
+     the same offset the layer-row chevron uses so the disclosure
+     pyramid lines up vertically. */
+  margin-right: 2px;
+  color: var(--text-dim);
+}
+.layer-channel-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.layer-channel-item:hover {
+  background-color: var(--fg-a-04);
+  color: var(--text);
+}
+/* Primary state inherits the .layer-item.selected.primary chrome (stripe
+   + accent fill + accent text). No extra rules needed — the order in
+   the cascade ensures this row reads as the "currently editing" target
+   when its channel is picked. */
+.easing-expanded .layer-channel-item {
+  height: 56px;
 }
 
 /* Sidebar header action buttons — same muted register as the per-layer

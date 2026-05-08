@@ -202,11 +202,16 @@ const STEPS: Step[] = [
       const prevL = selectedLayerId.value;
       const prevS = selectedSegmentIdx.value;
       const g = project.value.groups[0];
-      const animated = g?.circles.find(c => zipChannelsToLegacy(c).length >= 2);
+      // Prefer a layer with a Position segment to spotlight; fall back to
+      // a Size segment if Position is flat. Avoids highlighting an empty
+      // channel and breaking the tour callout.
+      const animated = g?.circles.find(c => c.posKeyframes.length >= 2 || c.sizeKeyframes.length >= 2);
       if (g && animated) {
         selectedGroupId.value = g.id;
         selectedLayerId.value = animated.id;
-        selectedSegmentIdx.value = 0;
+        selectedSegmentIdx.value = animated.posKeyframes.length >= 2
+          ? { idx: 0, channel: 'pos' }
+          : { idx: 0, channel: 'size' };
       }
       return () => {
         selectedGroupId.value = prevG;

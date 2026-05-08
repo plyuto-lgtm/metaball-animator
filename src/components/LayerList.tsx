@@ -1,7 +1,8 @@
-import { project, selectedGroupId, selectedLayerId, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, isGroupCollapsedDisplay, toggleGroupCollapsed, draggingGroupId, dragOverGroupId, dragOverPosition, moveGroup, isLayerBridgesExpanded, toggleLayerBridgesExpanded, selectedBridge, selectBridge, hoveredBridge, toggleExpandWithKeyframes } from '../model/store';
-import { Plus, Trash, NavArrowDown, Expand } from 'iconoir-react';
+import { project, currentFrame, selectedGroupId, selectedLayerId, selectedChannel, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, isGroupCollapsedDisplay, toggleGroupCollapsed, draggingGroupId, dragOverGroupId, dragOverPosition, moveGroup, isItemExpanded, toggleItemExpanded, selectedBridge, selectBridge, hoveredBridge } from '../model/store';
+import { Plus, Trash, NavArrowDown } from 'iconoir-react';
 import type { MetaballGroup, CircleLayer } from '../model/types';
 import { bridgePairKey } from '../model/types';
+import { sampleCircle, interpolateBridge } from '../engine/interpolation';
 import type { Ref } from 'preact';
 
 /** The groups-list container scrolls independently of the pinned header.
@@ -18,16 +19,7 @@ export function LayerList({ scrollRef, onScroll }: {
 
   return (
     <div class="layer-sidebar" data-tour="layers">
-      <div class="layer-sidebar-header">
-        <button
-          class="layer-header-btn"
-          onClick={toggleExpandWithKeyframes}
-          title="Expand groups & layers with keyframes (click again to collapse all)"
-          aria-label="Expand with keyframes"
-        >
-          <Expand width={14} height={14} strokeWidth={2.2} />
-        </button>
-      </div>
+      <div class="layer-sidebar-header" />
       <div class="layer-sidebar-scroll" ref={scrollRef} onScroll={onScroll}>
         {groups.map(group => (
           <GroupItem key={group.id} group={group} />
@@ -178,24 +170,19 @@ function LayerItemWithBridges({ group, circle, canDelete }: {
 }) {
   const targets = circle.relation.targets.filter(tid => group.circles.some(c => c.id === tid));
   const hasConnections = targets.length > 0;
-  const expanded = hasConnections && isLayerBridgesExpanded(group.id, circle.id);
+  // Single item-level expand state — when the item is expanded, all
+  // sub-rows are visible (Position, Size, and each bridge directly,
+  // no extra "Bridges" group). Collapsing the item hides them all.
+  const itemExpanded = isItemExpanded(group.id, circle.id);
 
-  // The bridge sub-list is conceptually part of the layer's row block.
-  // The whole block reads as "selected" whenever (a) the layer itself is
-  // the active focus, or (b) any of its bridges is — so the orange
-  // stripe + halo extend across parent + all sub-rows as a unified card.
+  // The bridge rows are conceptually part of the layer's row block —
+  // selecting any of them lights up the parent block alongside.
   const sb = selectedBridge.value;
-  // Only the parent layer whose sub-list is currently open owns the
-  // bridge sub-row visually — bridge pair keys are order-independent, so
-  // without the `expanded` gate the OTHER endpoint layer would also light
-  // up "as if it owned" the same bridge.
-  const layerHasBridgeSelected = expanded && sb && sb.groupId === group.id
-    && targets.some(tid => bridgePairKey(circle.id, tid) === sb.pairKey);
+  const layerHasBridgeSelected = itemExpanded && sb && sb.groupId === group.id
+    && sb.layerId === circle.id;
   const groupOnlySelected = selectedGroupId.value === group.id && selectedLayerId.value === null && !sb;
   const blockSelected = groupOnlySelected || (selectedLayerId.value === circle.id && !sb) || !!layerHasBridgeSelected;
 
-  // Plain-click handler shared by the row and the branch button so opening
-  // the bridge sub-list also makes the parent layer the active focus.
   const selectThisLayer = () => focusRow(group.id, circle.id);
 
   return (
@@ -206,24 +193,46 @@ function LayerItemWithBridges({ group, circle, canDelete }: {
         groupId={group.id}
         canDelete={canDelete}
         hasConnections={hasConnections}
-        expanded={expanded}
+        expanded={itemExpanded}
         blockSelected={blockSelected}
         onToggleBridges={() => {
-          // Selecting the layer alongside the toggle keeps the inspector
-          // glued to this row when the user reveals its bridges. The
-          // chevron does double-duty: it claims focus AND expands.
+          // The Item chevron now toggles the WHOLE sub-stack (Position +
+          // Size + Bridges header + bridges). Bridges have their own
+          // separate header chevron rendered below.
           selectThisLayer();
-          toggleLayerBridgesExpanded(group.id, circle.id);
+          toggleItemExpanded(group.id, circle.id);
         }}
         selectThisLayer={selectThisLayer}
       />
-      {expanded && targets.map(tid => {
+      {itemExpanded && <>
+        {/* Channel sub-rows — Position + Size are independent timelines.
+            They appear right under the Item header; clicking sets the
+            active channel for editing. */}
+        <ChannelItem
+          label=": Position" channel="pos"
+          layer={circle}
+          layerId={circle.id}
+          blockSelected={blockSelected}
+          onSelect={selectThisLayer}
+        />
+        <ChannelItem
+          label=": Size" channel="size"
+          layer={circle}
+          layerId={circle.id}
+          blockSelected={blockSelected}
+          onSelect={selectThisLayer}
+        />
+      </>}
+      {/* Individual bridges — visible whenever the parent item is
+          expanded. No intermediate "Bridges" group. */}
+      {itemExpanded && targets.map(tid => {
         const target = group.circles.find(c => c.id === tid);
         if (!target) return null;
         return (
           <BridgeItem
             key={`${circle.id}->${tid}`}
             groupId={group.id}
+            parentLayerId={circle.id}
             toLetter={lastToken(target.name)}
             pairKey={bridgePairKey(circle.id, tid)}
             blockSelected={blockSelected}
@@ -239,12 +248,16 @@ function LayerItem({ layerId, name, groupId, canDelete, hasConnections, expanded
   hasConnections: boolean; expanded: boolean; blockSelected: boolean;
   onToggleBridges: () => void; selectThisLayer: () => void;
 }) {
-  // The whole layer block (parent + bridge sub-rows) shares a single
-  // `selected` state. The text-color "primary focus" cue still belongs
-  // only to whichever specific row the user is on — see CSS for the
-  // accent-color rule scoped to that.
+  // The Item row carries the primary stripe ONLY when the active focus
+  // is at the layer level (no channel chosen, no bridge chosen). When
+  // the user picks Position or Size, that sub-row owns the primary
+  // chrome instead and the Item row falls back to the muted block tint.
+  // The whole stack still reads as "selected" via `blockSelected` →
+  // shared faint accent fill across parent + sub-rows.
   const isMultiSelected = effectiveMultiLayers.value.has(layerId);
-  const isPrimaryFocus = selectedLayerId.value === layerId && selectedBridge.value === null;
+  const isPrimaryFocus = selectedLayerId.value === layerId
+    && selectedBridge.value === null
+    && selectedChannel.value === null;
 
   return (
     <div
@@ -262,19 +275,21 @@ function LayerItem({ layerId, name, groupId, canDelete, hasConnections, expanded
         selectThisLayer();
       }}
     >
-      {hasConnections ? (
-        <button
-          class={`layer-item-chevron ${expanded ? 'open' : ''}`}
-          onClick={(e) => { e.stopPropagation(); onToggleBridges(); }}
-          aria-label={expanded ? 'Hide bridges' : 'Show bridges'}
-          aria-expanded={expanded}
-          title={expanded ? 'Hide bridges' : 'Show bridges'}
-        >
-          <NavArrowDown width={12} height={12} strokeWidth={2.2} />
-        </button>
-      ) : (
-        <span class="layer-item-chevron-spacer" aria-hidden="true" />
-      )}
+      {/* Every item has Position + Size sub-rows, so the chevron is
+          always present — toggling expands/collapses the entire stack
+          (Position + Size + Bridges header + bridges). */}
+      <button
+        class={`layer-item-chevron ${expanded ? 'open' : ''}`}
+        onClick={(e) => { e.stopPropagation(); onToggleBridges(); }}
+        aria-label={expanded ? 'Collapse item' : 'Expand item'}
+        aria-expanded={expanded}
+        title={expanded ? 'Collapse' : 'Expand'}
+      >
+        <NavArrowDown width={12} height={12} strokeWidth={2.2} />
+      </button>
+      {/* `hasConnections` is no longer used here but kept on the props
+          so the existing call sites compile without churn. */}
+      {void hasConnections}
       <span class="layer-item-title">{name}</span>
       {canDelete && (
         <button
@@ -293,21 +308,94 @@ function LayerItem({ layerId, name, groupId, canDelete, hasConnections, expanded
  *  and represents one animatable connection between two circles. The
  *  parent layer's "block selection" is shared, so the orange stripe runs
  *  continuously across parent + every bridge under it. */
-function BridgeItem({ groupId, toLetter, pairKey, blockSelected }: {
-  groupId: string; toLetter: string; pairKey: string; blockSelected: boolean;
+/** Visual sub-row for a circle's Position or Size channel. Lights up
+ *  with the accent ("primary") treatment when the active focus is on
+ *  THIS channel of THIS layer — driven by `selectedChannel` which the
+ *  canvas updates on every kf/segment hit. Mirrors the bridge sub-row
+ *  styling pattern so the whole layer block reads as one stack. */
+function ChannelItem({ label, channel, layer, layerId, blockSelected, onSelect }: {
+  label: string; channel: 'pos' | 'size';
+  layer: CircleLayer;
+  layerId: string;
+  blockSelected: boolean; onSelect: () => void;
+}) {
+  // The channel sub-row IS independently selectable — there's exactly
+  // one "active row" at a time across the layer block, and Position /
+  // Size are valid targets for that role. When picked, the row carries
+  // the primary stripe + accent text; otherwise it shares the muted
+  // block tint with its siblings.
+  const isPrimaryFocus = selectedLayerId.value === layerId
+    && selectedChannel.value === channel;
+  // Right-aligned muted readout: the channel's interpolated value at
+  // the current frame. Position shows `x:NN  y:NN`; Size shows `⌀NN`
+  // — the displayed number is the diameter (twice the internal radius)
+  // because the user-facing model is "circle size = diameter".
+  const sample = sampleCircle(layer, currentFrame.value);
+  const fmt = (v: number) => Math.round(v).toString();
+  const readout = channel === 'pos'
+    ? `x:${fmt(sample.x)}  y:${fmt(sample.y)}`
+    : `⌀${fmt(sample.r * 2)}`;
+  return (
+    <div
+      class={`layer-item layer-channel-item ${blockSelected ? 'selected' : ''} ${isPrimaryFocus ? 'primary' : ''}`}
+      onClick={(e: MouseEvent) => {
+        e.stopPropagation();
+        onSelect();
+        selectedChannel.value = channel;
+      }}
+      title={label}
+    >
+      <span class="layer-item-title">{label}</span>
+      {/* Readout only on the active channel row — keeps inactive rows
+          quiet and makes the value naturally follow whichever row the
+          user has picked for editing. */}
+      {isPrimaryFocus && <span class="layer-channel-readout">{readout}</span>}
+    </div>
+  );
+}
+
+function BridgeItem({ groupId, parentLayerId, toLetter, pairKey, blockSelected }: {
+  groupId: string; parentLayerId: string; toLetter: string; pairKey: string; blockSelected: boolean;
 }) {
   const sel = selectedBridge.value;
-  const isPrimaryFocus = sel?.groupId === groupId && sel?.pairKey === pairKey;
+  const isPrimaryFocus = sel?.groupId === groupId && sel?.pairKey === pairKey && sel?.layerId === parentLayerId;
+  // Sample the bridge progress at the current frame for the right-aligned
+  // muted readout — only shown on the active bridge row, mirroring the
+  // Position / Size channel rows. Falls back to the group's default
+  // connectionProgress when this pair has no per-bridge timeline yet.
+  let pct = 100;
+  if (isPrimaryFocus) {
+    const group = project.value.groups.find(g => g.id === groupId);
+    if (group) {
+      const sampled = interpolateBridge(group.bridges?.[pairKey], currentFrame.value);
+      const v = sampled ?? (group.connectionProgress ?? 1);
+      pct = Math.round(v * 100);
+    }
+  }
   return (
     <div
       class={`layer-item layer-bridge-item ${blockSelected ? 'selected' : ''} ${isPrimaryFocus ? 'primary' : ''}`}
-      onClick={(e: MouseEvent) => { e.stopPropagation(); selectBridge(groupId, pairKey); }}
+      onClick={(e: MouseEvent) => { e.stopPropagation(); selectBridge(groupId, pairKey, parentLayerId); }}
       onMouseEnter={() => { hoveredBridge.value = { groupId, pairKey }; }}
       onMouseLeave={() => { if (hoveredBridge.value?.groupId === groupId && hoveredBridge.value?.pairKey === pairKey) hoveredBridge.value = null; }}
       title={`Bridge to ${toLetter}`}
     >
-<span class="layer-item-title">Bridge to {toLetter}</span>
+      <BridgeIcon />
+      <span class="layer-item-title">Bridge to {toLetter}</span>
+      {isPrimaryFocus && <span class="layer-channel-readout">{pct}%</span>}
     </div>
+  );
+}
+
+/** Tiny "circle + tail" glyph that reads as a bridge endpoint —
+ *  cleaner than an iconoir match and keeps the row visually anchored
+ *  to its parent item without taking much horizontal space. */
+function BridgeIcon() {
+  return (
+    <svg width="14" height="10" viewBox="0 0 14 10" class="layer-bridge-icon" aria-hidden="true">
+      <circle cx="3" cy="5" r="2.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <line x1="6" y1="5" x2="13" y2="5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }
 
