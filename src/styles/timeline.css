@@ -589,9 +589,15 @@
 
 /* Channel sub-rows — Position + Size, always under each circle layer.
    Matches the bridge sub-row indent and quiet type; the label sits in
-   uppercase tabular type to read as a system axis rather than a name. */
+   uppercase tabular type to read as a system axis rather than a name.
+
+   Padding math: Item rows render as `[26px row pad] [14px chevron]
+   [6px gap] [title]`, so the Item title text sits at 46px from the
+   row's left edge. Channel rows have no chevron, so we set the left
+   padding directly to 46px to land the channel label at the same
+   x-position as the Item label above it. */
 .layer-channel-item {
-  padding-left: 44px;
+  padding-left: 46px;
   height: 28px;
   font-size: var(--fs-sm);
   color: var(--fg-a-50);

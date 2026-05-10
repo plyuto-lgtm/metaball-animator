@@ -119,6 +119,151 @@
   margin: 4px 0;
 }
 
+/* ─── Projects sheet ───
+   Sidesheet entrance: backdrop fades in (`opacity` only — no blur because
+   a blurred editor steals attention from the sheet's content), panel
+   slides from its anchor edge using the iOS drawer curve (Ionic's
+   cubic-bezier(0.32, 0.72, 0, 1)). Origin matters — the user sees WHERE
+   the sheet came from, so closing it has an obvious target.
+   `@starting-style` runs the entrance animation once on mount without
+   needing JS state. */
+.projects-backdrop {
+  background: rgba(0,0,0,0.5);
+  opacity: 1;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.projects-sheet {
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  width: 360px; max-width: calc(100vw - 48px);
+  background: var(--bg-panel);
+  border-right: 0.5px solid var(--outline-panel);
+  box-shadow: var(--shadow-panel);
+  display: flex; flex-direction: column;
+  transform: translateX(0);
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@starting-style {
+  .projects-backdrop { opacity: 0; }
+  .projects-sheet    { transform: translateX(-100%); }
+}
+
+.projects-sheet-header {
+  display: flex; align-items: stretch; justify-content: space-between;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Header tabs — bottom-bordered active state anchors the selection to
+   the content surface below it (Linear / GitHub pattern). The 1px
+   active underline overlaps the header's own border-bottom by one
+   pixel so the seam reads as continuous. */
+.projects-sheet-tabs {
+  display: flex; align-items: stretch;
+  gap: 0;
+}
+.projects-sheet-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 14px 0;
+  margin-right: 16px;
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid transparent;
+  font-family: 'DM Mono', monospace;
+  font-size: var(--fs-md);
+  text-transform: uppercase; letter-spacing: 0.8px;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
+  /* Pull the underline down so it sits on the header's border-bottom,
+     not above it — keeps the active tab visually attached to content. */
+  margin-bottom: -1px;
+}
+.projects-sheet-tab:last-child {
+  margin-right: 0;
+}
+.projects-sheet-tab[data-active="true"] {
+  color: var(--text-bright);
+  border-bottom-color: var(--accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .projects-sheet-tab:not([data-active="true"]):hover {
+    color: var(--text);
+  }
+}
+.projects-sheet-tab-count {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* New-project row: button takes available width, counter sits to the
+   right OUTSIDE the button so the CTA reads as a single clean action
+   and the meta-counter doesn't compete with the label. */
+.projects-sheet-newrow {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+}
+
+/* Footer banner — no top border (sheet uses gap-as-separator instead),
+   regular sans for the helper copy. Vertical stack: the explainer copy
+   sits on top, the "Clear data" reset action sits below it as a single
+   block of meta information about local-only storage. */
+.projects-sheet-footer {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 12px 14px;
+  color: var(--text-dim);
+}
+
+/* The bare-class icon buttons inside the sheet (close, rename, duplicate,
+   delete) don't go through `UIButton`'s JS hover handler, so give them a
+   CSS hover instead. Default background is transparent and lives in the
+   stylesheet (NOT inline) — inline styles always beat stylesheet rules,
+   so the hover would silently lose. Gated on (hover: hover) so a stylus
+   tap on iPad doesn't paint a sticky hover state.
+
+   Hover bg uses `--fg-a-15` rather than the usual `--fg-a-06` button
+   hover token because these icons often sit ON TOP of a tinted row
+   (current-project highlight is already `--accent-dim`); 6% alpha on
+   top of a tinted bg is invisible. 15% lifts off both neutral and
+   tinted surfaces while staying quiet. Delete tints with its own
+   danger family so the affordance reads as "destructive" before
+   the click. */
+.projects-sheet button.ui-btn {
+  background: transparent;
+  /* Icon rests at ~85% so it stays legible on top of the tinted
+     current-row bg (--accent-dim is warm orange — anything below ~80%
+     opacity reads as muddy). Hover restores full opacity and lifts the
+     bg. Using `var(--text)` + opacity (instead of the cool grey
+     `--text-dim`) keeps the icon as black-with-opacity in light mode
+     and white-with-opacity in dark, matching Linear/Notion's
+     low-emphasis row controls and reading cleanly on tinted surfaces. */
+  opacity: 0.85;
+  transition:
+    background var(--dur-press) var(--ease-out),
+    opacity var(--dur-press) var(--ease-out),
+    transform var(--dur-press) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  /* `--fg-a-08` (10% black in light, 8% white in dark) — soft enough
+     to read as a press-target hint without the muddy slab `--fg-a-15`
+     painted in light mode. The opacity bump from 0.7→1 on the icon
+     itself carries most of the hover affordance; bg only needs to
+     gently delineate the hit area. */
+  .projects-sheet button.ui-btn:not(:disabled):hover {
+    background: var(--fg-a-08);
+    opacity: 1;
+  }
+  .projects-sheet button.ui-btn[aria-label="Delete"]:not(:disabled):hover {
+    background: var(--danger-dim);
+  }
+}
+
 /* ─── Main Area (viewport + right sidebar) ─── */
 
 .main-area {

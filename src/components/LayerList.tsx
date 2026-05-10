@@ -209,14 +209,14 @@ function LayerItemWithBridges({ group, circle, canDelete }: {
             They appear right under the Item header; clicking sets the
             active channel for editing. */}
         <ChannelItem
-          label=": Position" channel="pos"
+          label="Position" channel="pos"
           layer={circle}
           layerId={circle.id}
           blockSelected={blockSelected}
           onSelect={selectThisLayer}
         />
         <ChannelItem
-          label=": Size" channel="size"
+          label="Size" channel="size"
           layer={circle}
           layerId={circle.id}
           blockSelected={blockSelected}
