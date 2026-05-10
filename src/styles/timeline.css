@@ -31,13 +31,17 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--bg-panel);
+  /* `--bg-elevated` resolves to a warmer near-black in dark mode (so
+     the pill lifts off the dark canvas) and to `--bg-panel` in light
+     mode (so it matches surrounding chrome). One value, no theme
+     branch needed. */
+  background: var(--bg-elevated);
   color: var(--text);
   border: none;
   outline: 1px solid var(--outline-panel);
   outline-offset: 0px;
-  border-radius: 999px;
-  font-family: "DM Mono", monospace;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
   font-size: var(--fs-md);
   font-weight: 500;
   text-transform: uppercase;
@@ -56,7 +60,7 @@
 }
 
 .viewport-add-floating:hover {
-  background: var(--bg-panel);
+  background: var(--bg-elevated-hover);
   outline-color: var(--accent);
   color: var(--accent);
 }
@@ -69,21 +73,9 @@
 }
 
 [data-theme="dark"] .viewport-add-floating {
-  /* Dark canvas swallows the panel-dark fill, so lift the button onto a
-     warmer near-elevated surface — keeps it readable against the
-     near-black backdrop without competing with the orange accent. */
-  background: #232327;
-  color: rgba(255, 255, 255, 0.92);
-  outline-color: rgba(255, 255, 255, 0.14);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 6px 16px rgba(0, 0, 0, 0.45);
-}
-
-[data-theme="dark"] .viewport-add-floating:hover {
-  background: #2c2c30;
-  outline-color: var(--accent);
-  color: var(--accent);
 }
 
 /* ─── Playback Bar ─── */
@@ -553,11 +545,7 @@
 
 .layer-delete-btn:hover {
   color: var(--danger);
-  background: rgba(224, 85, 85, 0.20);
-}
-
-[data-theme="light"] .layer-delete-btn:hover {
-  background: rgba(239, 68, 68, 0.18);
+  background: var(--danger-dim-strong);
 }
 
 

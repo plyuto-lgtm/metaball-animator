@@ -3,7 +3,7 @@ import { getCirclePairsFromRelations } from '../model/types';
 import { sampleCircle } from '../engine/interpolation';
 import {
   metaball, conicalStub, dist, maxConnectionDist,
-  type Circle, type Point,
+  type Circle,
 } from '../engine/metaball';
 
 export interface BakedPath {

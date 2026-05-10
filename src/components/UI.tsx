@@ -1,7 +1,8 @@
-import { useRef, useState, useMemo } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import { NavArrowDown } from 'iconoir-react';
+import { NavArrowDown, Xmark } from 'iconoir-react';
 import { HexColorPicker } from 'react-colorful';
+import { resolvedTheme } from '../model/theme';
 
 /** Returns style to position a dropdown-menu above or below its trigger based on available space.
  *  Checks against the nearest clipping ancestor (overflow:hidden parent) rather than the window. */
@@ -31,9 +32,9 @@ export function getDropdownPosition(triggerEl: HTMLElement | null | undefined, m
 // ─── UIButton ───
 
 const btnSizes = {
-  sm: { height: 24, padding: '0 6px', iconSize: 12, radius: 4 },
-  md: { height: 28, padding: '0 10px', iconSize: 16, radius: 6 },
-  lg: { height: 32, padding: '0 14px', iconSize: 16, radius: 6 },
+  sm: { height: 24, padding: '0 6px', iconSize: 12, radius: 'var(--radius-md)' },
+  md: { height: 28, padding: '0 10px', iconSize: 16, radius: 'var(--radius-lg)' },
+  lg: { height: 32, padding: '0 14px', iconSize: 16, radius: 'var(--radius-lg)' },
 } as const;
 
 const btnVariants = {
@@ -44,7 +45,7 @@ const btnVariants = {
     hoverBg: 'var(--fg-a-06)',
   },
   primary: {
-    color: '#fff',
+    color: 'var(--text-on-accent)',
     border: '1px solid var(--accent)',
     background: 'var(--accent)',
     hoverBg: 'var(--accent)',
@@ -110,9 +111,9 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
           color: v.color,
           border: v.border,
           background: v.background,
-          borderRadius: `${s.radius}px`,
+          borderRadius: s.radius,
           fontSize: 'var(--fs-md)',
-          fontFamily: "'DM Mono', monospace",
+          fontFamily: 'var(--font-mono)',
           textTransform: 'uppercase',
           letterSpacing: '0.5px',
           display: 'inline-flex',
@@ -146,13 +147,13 @@ export function UIButton({ children, onClick, size = 'md', variant = 'default', 
             transform: 'translateX(-50%)',
             padding: '5px 8px',
             background: 'var(--bg-panel-glass)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
+            backdropFilter: 'var(--blur-glass)',
+            WebkitBackdropFilter: 'var(--blur-glass)',
             color: 'var(--text)',
             border: '0.5px solid var(--outline-panel)',
-            borderRadius: 4,
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontSize: 11,
+            borderRadius: 'var(--radius-md)',
+            fontFamily: 'var(--font-sans)',
+            fontSize: 'var(--fs-md)',
             fontWeight: 400,
             lineHeight: 1.3,
             textTransform: 'none',
@@ -280,7 +281,7 @@ export function UIToggle({ checked, onChange, disabled }: {
           transform: checked ? `translateX(${W - PAD * 2 - knob}px)` : 'translateX(0)',
           width: `${knob}px`, height: `${knob}px`,
           borderRadius: '50%',
-          background: '#fff',
+          background: 'var(--text-on-accent)',
           boxShadow: '0 1px 2px rgba(0,0,0,0.25)',
           transition: 'transform var(--dur-base) var(--ease-out)',
         }}
@@ -318,12 +319,12 @@ export function HintIcon({ text }: { text: string }) {
             // onto a white UI. Glass + backdrop-filter matches the rest
             // of the popover stack (dropdown menus, floating panel).
             background: 'var(--bg-panel-glass)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
+            backdropFilter: 'var(--blur-glass)',
+            WebkitBackdropFilter: 'var(--blur-glass)',
             color: 'var(--text)',
-            border: '0.5px solid var(--outline-panel)', borderRadius: 6,
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontSize: 11, fontWeight: 400, lineHeight: 1.5,
+            border: '0.5px solid var(--outline-panel)', borderRadius: 'var(--radius-lg)',
+            fontFamily: 'var(--font-sans)',
+            fontSize: 'var(--fs-md)', fontWeight: 400, lineHeight: 1.5,
             textTransform: 'none', letterSpacing: 0,
             boxShadow: 'var(--shadow-popover)',
             pointerEvents: 'none', zIndex: 1000, whiteSpace: 'normal',
@@ -399,7 +400,7 @@ export function UISlider({ label, value, min, max, step, onChange, fmt, hint, de
             style={{
               width: 18, height: 18, padding: 0, display: 'inline-flex',
               alignItems: 'center', justifyContent: 'center',
-              border: '1px solid var(--text-dim)', borderRadius: 3,
+              border: '1px solid var(--text-dim)', borderRadius: 'var(--radius-sm)',
               background: 'transparent',
               color: easingEdited ? 'var(--edited)' : 'var(--text-dim)',
               cursor: 'pointer', lineHeight: 1,
@@ -417,8 +418,8 @@ export function UISlider({ label, value, min, max, step, onChange, fmt, hint, de
                 position: 'absolute', top: 'calc(100% + 8px)', right: 0,
                 width: 220, padding: '10px',
                 background: 'var(--bg-panel-glass)',
-                backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
-                border: '0.5px solid var(--outline-panel)', borderRadius: 6,
+                backdropFilter: 'var(--blur-glass)', WebkitBackdropFilter: 'var(--blur-glass)',
+                border: '0.5px solid var(--outline-panel)', borderRadius: 'var(--radius-lg)',
                 boxShadow: 'var(--shadow-popover)', zIndex: 1000,
                 transformOrigin: 'top right',
               }}
@@ -470,15 +471,12 @@ export function UIColorPicker({ color, onChange }: {
     setHexInput(hex.toUpperCase());
   };
 
-  // Sync hex input when color changes externally
-  const displayed = color.toUpperCase();
-
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <div style={{
         display: 'flex', alignItems: 'stretch',
         border: '1px solid var(--border)',
-        borderRadius: '3px',
+        borderRadius: 'var(--radius-sm)',
         overflow: 'hidden',
       }}>
         <div
@@ -505,7 +503,7 @@ export function UIColorPicker({ color, onChange }: {
             padding: '0 8px',
             color: 'var(--text)',
             outline: 'none',
-            fontFamily: "'DM Mono', monospace",
+            fontFamily: 'var(--font-mono)',
           }}
           onFocus={() => setHexInput(color.toUpperCase())}
           onInput={(e) => setHexInput((e.target as HTMLInputElement).value)}
@@ -568,19 +566,264 @@ export function UISectionHeader({ title, collapsible, collapsed, onToggle, badge
   );
 }
 
-// ─── Shared Constants ───
+// ─── UIModal ───
 
-export const panelStyle = {
-  padding: '12px',
-  display: 'flex',
-  flexDirection: 'column' as const,
-  gap: '12px',
-};
+/** Centered modal shell. Owns the backdrop + panel chrome, the Esc-to-
+ *  close handler, and the optional title/close-X header. Backdrop
+ *  styling lives on `.modal-backdrop` in panels.css; the panel size is
+ *  the only knob callers usually need.
+ *
+ *  `escClose` lets a caller suppress the Escape handler when an
+ *  in-flight operation (e.g. a video render) makes closing unsafe. */
+export function UIModal({
+  onClose,
+  title,
+  width,
+  maxWidth = 'calc(100vw - 48px)',
+  maxHeight = 'calc(100vh - 48px)',
+  padding,
+  bodyPadding,
+  showCloseButton = false,
+  escClose = true,
+  children,
+  zIndex = 100,
+}: {
+  onClose: () => void;
+  title?: string;
+  width?: number | string;
+  maxWidth?: number | string;
+  maxHeight?: number | string;
+  /** Padding applied to the panel itself. Use when the modal is a
+   *  single padded card (Export, Shortcuts). Leave undefined for
+   *  modals that paint their own header bar (Settings). */
+  padding?: number | string;
+  /** Padding applied only to the body wrapper — for modals that opt
+   *  for a header-less serif title in the body flow. */
+  bodyPadding?: number | string;
+  /** Render a top-right Xmark close button. The serif `title` sits
+   *  in-flow above the body when set; when this is `true` the title
+   *  becomes a header bar with a divider below. */
+  showCloseButton?: boolean;
+  escClose?: boolean;
+  children?: preact.ComponentChildren;
+  zIndex?: number;
+}) {
+  useEffect(() => {
+    if (!escClose) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, escClose]);
 
-export const sectionLabel = {
-  fontSize: 'var(--fs-sm)',
-  color: 'var(--text-dim)',
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.8px',
-  marginBottom: '5px',
-};
+  const panelStyle: Record<string, any> = {
+    width: width ?? '100%',
+    maxWidth,
+    maxHeight,
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: showCloseButton ? 'hidden' : 'visible',
+  };
+  if (padding !== undefined) panelStyle.padding = padding;
+
+  return (
+    <div
+      class="modal-backdrop"
+      style={{ zIndex }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div
+        class="modal-panel"
+        style={panelStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {showCloseButton && title && (
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            padding: '16px 20px',
+            borderBottom: '1px solid var(--border)',
+            flexShrink: 0,
+          }}>
+            <span style={{
+              fontSize: 'var(--fs-lg)', color: 'var(--text-bright)',
+              textTransform: 'uppercase', letterSpacing: '0.8px',
+            }}>{title}</span>
+            <UIButton variant="ghost" icon size="md" onClick={onClose} title="Close" noTooltip>
+              <Xmark width={18} height={18} />
+            </UIButton>
+          </div>
+        )}
+        {!showCloseButton && title && (
+          <div style={{
+            fontSize: 'var(--fs-display)',
+            color: 'var(--text-bright)',
+            fontFamily: 'var(--font-serif)',
+            lineHeight: 1,
+            marginBottom: '4px',
+            flexShrink: 0,
+            ...(padding === undefined ? { padding: '14px 14px 0' } : {}),
+          }}>{title}</div>
+        )}
+        {/* Body wrapper: when `bodyPadding` is set, paint a real
+            scroll container (used by Settings, which has its own
+            header bar above the body); otherwise transparent
+            `display: contents` so the children participate in the
+            modal panel's flex column directly without an extra
+            sub-column. */}
+        <div style={bodyPadding !== undefined ? { padding: bodyPadding, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 } : { display: 'contents' }}>
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── UISegmented ───
+
+/** Horizontal pill-tab selector. Active-pill visuals split per theme:
+ *  in light mode the active option pops as a white pill with a subtle
+ *  lift shadow; in dark mode `--bg-panel` blends with the surrounding
+ *  modal/dropdown, so we switch to the accent-dim treatment for legible
+ *  selection. Used by the export modal's Format/Scale/FPS rows and the
+ *  toolbar's theme picker. */
+export function UISegmented<T extends string>({
+  options, value, onChange, height = 24, fontSize = 'var(--fs-sm)',
+}: {
+  options: { id: T; label: string; disabled?: boolean }[];
+  value: T;
+  onChange: (id: T) => void;
+  height?: number;
+  fontSize?: string;
+}) {
+  const isLight = resolvedTheme.value === 'light';
+  const selBg = isLight ? 'var(--bg-panel)' : 'var(--accent-dim)';
+  const selColor = isLight ? 'var(--text-bright)' : 'var(--accent)';
+  const selShadow = isLight ? 'var(--shadow-pill)' : 'none';
+
+  return (
+    <div style={{
+      display: 'flex',
+      gap: 2,
+      padding: 2,
+      background: 'var(--fg-a-04)',
+      borderRadius: 'var(--radius-lg)',
+    }}>
+      {options.map(opt => {
+        const selected = value === opt.id;
+        const disabled = !!opt.disabled;
+        return (
+          <button
+            key={opt.id}
+            class="ui-btn"
+            disabled={disabled}
+            onClick={() => { if (!disabled) onChange(opt.id); }}
+            style={{
+              flex: 1,
+              height,
+              border: 'none',
+              borderRadius: 'var(--radius-md)',
+              background: selected ? selBg : 'transparent',
+              color: selected ? selColor : 'var(--text)',
+              fontFamily: 'var(--font-mono)',
+              fontSize,
+              textTransform: 'uppercase',
+              letterSpacing: '0.5px',
+              cursor: disabled ? 'default' : 'pointer',
+              opacity: disabled ? 0.35 : 1,
+              boxShadow: selected ? selShadow : 'none',
+            }}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── UIField ───
+
+/** Label-and-control row used by modal forms (export, settings) and the
+ *  inspector. The label sits in a fixed 30% leading column and the
+ *  control fills the rest, so multiple Fields stack with their controls
+ *  vertically aligned without per-row tweaking. Label is uppercase
+ *  `--fs-xs` with the same letter-tracking as section labels elsewhere
+ *  in the app, so the visual register reads as "form field" without
+ *  any extra hint. */
+export function UIField({ label, children, labelWidth = '30%' }: {
+  label: string;
+  children: preact.ComponentChildren;
+  /** Override the leading label column — useful for narrower modals
+   *  where 30% truncates a longer word. */
+  labelWidth?: string;
+}) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div style={{
+        flexBasis: labelWidth,
+        flexShrink: 0,
+        fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
+        textTransform: 'uppercase', letterSpacing: '0.8px',
+      }}>{label}</div>
+      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+    </div>
+  );
+}
+
+// ─── UISectionTitle ───
+
+/** Section heading used inside modal bodies (Settings → Appearance). A
+ *  stand-alone `--fs-lg` uppercase label with bottom margin — different
+ *  from `UISectionHeader`, which is a sticky bordered bar for inspector
+ *  sections. Use this when the heading lives in-flow above grouped
+ *  controls and shouldn't paint its own surface. */
+export function UISectionTitle({ title }: { title: string }) {
+  return (
+    <div style={{
+      fontSize: 'var(--fs-lg)', color: 'var(--text-bright)',
+      textTransform: 'uppercase', letterSpacing: '0.8px',
+      marginBottom: 14,
+    }}>{title}</div>
+  );
+}
+
+// ─── UIPanel ───
+
+/** Inspector card body — the inner padding/stack used by every floating
+ *  panel in the right sidebar (group props, item props, segment editor,
+ *  bridge editor, etc). The chrome (border, glass, shadow) is owned by
+ *  the surrounding `.floating-panel` class; this primitive handles the
+ *  inner padding + vertical rhythm so callers don't restate the same
+ *  `panelStyle` object 11×. */
+export function UIPanel({ children, style }: {
+  children?: preact.ComponentChildren;
+  style?: Record<string, any>;
+}) {
+  return (
+    <div style={{
+      padding: '12px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '12px',
+      ...style,
+    }}>{children}</div>
+  );
+}
+
+// ─── UIPanelLabel ───
+
+/** Sub-section label inside an inspector panel — uppercase `--fs-sm`
+ *  with the same letter-tracking as `UIField` and `UISectionTitle` so
+ *  the typographic register stays consistent. Sits flush above the
+ *  control it labels with a 5px gap. */
+export function UIPanelLabel({ children }: { children?: preact.ComponentChildren }) {
+  return (
+    <div style={{
+      fontSize: 'var(--fs-sm)',
+      color: 'var(--text-dim)',
+      textTransform: 'uppercase',
+      letterSpacing: '0.8px',
+      marginBottom: '5px',
+    }}>{children}</div>
+  );
+}
+

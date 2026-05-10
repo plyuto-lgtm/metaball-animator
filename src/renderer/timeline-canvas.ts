@@ -9,7 +9,7 @@ import {
   isBridgeGroupExpanded, BRIDGE_GROUP_THRESHOLD,
   bridgesVisible,
 } from '../model/store';
-import { bridgePairKey, zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
+import { bridgePairKey, zipChannelsToLegacy } from '../model/types';
 
 /** Empty list when a group is collapsed in the UI — keeps the timeline's
  *  track layout in sync with the sidebar so rows stay aligned. The
@@ -1970,7 +1970,7 @@ export class TimelineCanvasRenderer {
               ctx.font = '7px "DM Mono"';
               ctx.textBaseline = 'middle';
               ctx.textAlign = 'left';
-              let labelY = 0;
+              const labelY = 0;
               for (const [key, v0, v1, color] of props) {
                 if (Math.abs(v0 - v1) < 0.01) continue;
                 const py = mapY(v0);

@@ -5,7 +5,7 @@ import {
   type Circle, type MetaballResult, type ConicalStubResult, type Point, type MergeSource,
 } from '../engine/metaball';
 import { getCirclePairsFromRelations, bridgePairKey } from '../model/types';
-import type { GroupState, ConnectionParams } from '../model/types';
+import type { ConnectionParams } from '../model/types';
 import { interpolateBridge } from '../engine/interpolation';
 import {
   frameStates, currentFrame, project, showDebug,

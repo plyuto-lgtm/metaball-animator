@@ -2,13 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { NavArrowDown } from 'iconoir-react';
 import { project, currentFrame } from '../model/store';
 import type { Project } from '../model/types';
-import { zipChannelsToLegacy } from '../model/types';
 import { exportCustomJSON } from '../export/custom-json';
 import { exportLottie } from '../export/lottie';
 import { exportSVG } from '../export/svg';
 import { exportVideo, isVideoExportSupported, probeVideoExt } from '../export/video';
-import { UIInput } from './UI';
-import { resolvedTheme } from '../model/theme';
+import { UIInput, UIModal, UISegmented, UIField } from './UI';
 
 interface Props {
   onClose: () => void;
@@ -57,13 +55,9 @@ export function ExportModal({ onClose }: Props) {
   const videoExt = useMemo(() => probeVideoExt(), []);
   const videoSupported = useMemo(() => isVideoExportSupported(), []);
 
-  // Escape closes — but not while a video render is in progress, since
-  // closing wouldn't actually cancel the recorder cleanly.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !exporting) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, exporting]);
+  // Block close while exporting — closing wouldn't cancel the recorder
+  // cleanly. UIModal's Esc + backdrop-click both call this guarded close.
+  const guardedClose = () => { if (!exporting) onClose(); };
 
   const proj = project.value;
 
@@ -125,50 +119,19 @@ export function ExportModal({ onClose }: Props) {
   const formatDisabled = format === 'video' && !videoSupported;
 
   return (
-    <div
-      class="modal-backdrop"
-      style={{
-        position: 'fixed', inset: 0, zIndex: 100,
-        background: 'rgba(0,0,0,0.6)',
-        backdropFilter: 'blur(4px)',
-        WebkitBackdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
-      onClick={(e) => { if (e.target === e.currentTarget && !exporting) onClose(); }}
-    >
-      <div
-        class="modal-panel"
-        style={{
-          background: 'var(--bg-panel)',
-          border: '0.5px solid var(--outline-panel)',
-          borderRadius: '10px',
-          boxShadow: 'var(--shadow-panel)',
-          padding: '14px',
-          width: '100%',
-          maxWidth: '320px',
-          display: 'flex', flexDirection: 'column', gap: '12px',
-        }}>
-        <div style={{
-          fontSize: 20,
-          color: 'var(--text-bright)',
-          fontFamily: "'Instrument Serif', serif",
-          lineHeight: 1,
-          marginBottom: '4px',
-        }}>
-          Export
-        </div>
-
-        <Field label="Format">
+    <UIModal onClose={guardedClose} title="Export" maxWidth={320} padding="14px">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+        <UIField label="Format">
           <FormatDropdown
             value={format}
             onChange={setFormat}
             videoBadge={videoExt ? videoExt.toUpperCase() : null}
             videoSupported={videoSupported}
           />
-        </Field>
+        </UIField>
 
-        <Field label="Scale">
-          <Segmented
+        <UIField label="Scale">
+          <UISegmented
             // Encoders choke on 4× canvas at 120 fps (the bitrate × pixel
             // budget pushes past what MediaRecorder hardware paths can
             // sustain), so we lock that combo out at the UI level.
@@ -180,11 +143,11 @@ export function ExportModal({ onClose }: Props) {
             value={String(scale)}
             onChange={(v) => setScale(Number(v))}
           />
-        </Field>
+        </UIField>
 
         {showFramerate && (
-          <Field label="Framerate">
-            <Segmented
+          <UIField label="Framerate">
+            <UISegmented
               options={FPS_OPTIONS.map(f => ({
                 id: String(f),
                 label: String(f),
@@ -193,11 +156,11 @@ export function ExportModal({ onClose }: Props) {
               value={String(fps)}
               onChange={(v) => setFps(Number(v))}
             />
-          </Field>
+          </UIField>
         )}
 
         {showFrame && (
-          <Field label="Frame">
+          <UIField label="Frame">
             <UIInput
               type="number"
               value={frameNum}
@@ -207,17 +170,17 @@ export function ExportModal({ onClose }: Props) {
               shiftStep={10}
               onChange={(v) => setFrameNum(Math.round(v))}
             />
-          </Field>
+          </UIField>
         )}
 
         {showQuality && (
-          <Field label="Quality">
-            <Segmented
+          <UIField label="Quality">
+            <UISegmented
               options={QUALITY_OPTIONS.map(q => ({ id: q.id, label: q.label }))}
               value={quality}
               onChange={(v) => setQuality(v as Quality)}
             />
-          </Field>
+          </UIField>
         )}
 
         {/* Footer row — inset under the form field column so the
@@ -273,9 +236,12 @@ export function ExportModal({ onClose }: Props) {
               style={{
                 ...btnPrimary(exporting || formatDisabled),
                 ...(exporting && format === 'video' ? {
-                  background: '#3a3a3a',
-                  borderColor: '#3a3a3a',
-                  color: '#fff',
+                  // Mid-neutral grey track that the orange progress fill
+                  // animates across — `--fg-a-25` reads as "in-progress"
+                  // on either theme without competing with the accent.
+                  background: 'var(--fg-a-25)',
+                  borderColor: 'transparent',
+                  color: 'var(--text-on-accent)',
                   position: 'relative',
                   overflow: 'hidden',
                   opacity: 1,
@@ -307,83 +273,7 @@ export function ExportModal({ onClose }: Props) {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-// ─── Form primitives ─────────────────────────────────────────────────
-
-/** A label/control row. Label is uppercase fs-xs, sitting flush above
- *  the control. Matches the section labels used elsewhere in the app. */
-function Field({ label, children }: { label: string; children: any }) {
-  return (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-    }}>
-      <div style={{
-        flexBasis: '30%',
-        flexShrink: 0,
-        fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
-        textTransform: 'uppercase', letterSpacing: '0.8px',
-      }}>{label}</div>
-      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
-    </div>
-  );
-}
-
-/** Generic segmented control. Caller passes any option set; selection
- *  state is just an `id` string the caller maps as it likes. Active-pill
- *  visuals split by theme — same convention as `ThemeSegment` in the
- *  toolbar: in light mode the panel bg pops as a white pill, but in
- *  dark mode that same `--bg-panel` value blends with the modal, so we
- *  switch to the accent-dim treatment for legible selection. */
-function Segmented<T extends string>({ options, value, onChange }: {
-  options: { id: T; label: string; disabled?: boolean }[];
-  value: T;
-  onChange: (id: T) => void;
-}) {
-  const isLight = resolvedTheme.value === 'light';
-  const selBg = isLight ? 'var(--bg-panel)' : 'var(--accent-dim)';
-  const selColor = isLight ? 'var(--text-bright)' : 'var(--accent)';
-  const selShadow = isLight ? '0 1px 2px rgba(0,0,0,0.08)' : 'none';
-
-  return (
-    <div style={{
-      display: 'flex',
-      gap: 2,
-      padding: 2,
-      background: 'var(--fg-a-04)',
-      borderRadius: 6,
-    }}>
-      {options.map(opt => {
-        const selected = value === opt.id;
-        const disabled = !!opt.disabled;
-        return (
-          <button
-            key={opt.id}
-            class="ui-btn"
-            disabled={disabled}
-            onClick={() => { if (!disabled) onChange(opt.id); }}
-            style={{
-              flex: 1,
-              height: 24,
-              border: 'none',
-              borderRadius: 4,
-              background: selected ? selBg : 'transparent',
-              color: selected ? selColor : 'var(--text)',
-              fontSize: 'var(--fs-sm)',
-              cursor: disabled ? 'default' : 'pointer',
-              opacity: disabled ? 0.35 : 1,
-              boxShadow: selected ? selShadow : 'none',
-            }}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
+    </UIModal>
   );
 }
 
@@ -430,10 +320,10 @@ function FormatDropdown({ value, onChange, videoBadge, videoSupported }: {
           padding: '0 10px',
           background: 'transparent',
           border: '1px solid var(--border-strong)',
-          borderRadius: 6,
+          borderRadius: 'var(--radius-lg)',
           color: 'var(--text-bright)',
           fontSize: 'var(--fs-md)',
-          fontFamily: "'DM Mono', monospace",
+          fontFamily: 'var(--font-mono)',
           cursor: 'pointer',
         }}
       >
@@ -469,7 +359,7 @@ function FormatDropdown({ value, onChange, videoBadge, videoSupported }: {
                   color: 'var(--text-dim)',
                   padding: '1px 5px',
                   border: '1px solid var(--border-strong)',
-                  borderRadius: 3,
+                  borderRadius: 'var(--radius-sm)',
                   textTransform: 'uppercase',
                   letterSpacing: '0.5px',
                 }}>{opt.badge}</span>
@@ -529,19 +419,26 @@ function formatSize(mb: number): string {
 }
 
 /** Action-row button styling. Matches `UIButton`'s `lg` size tokens
- *  (32px tall, 6px radius, fs-md, uppercase + 0.5px tracking) so the
- *  modal's actions sit visually next to UIButton instances elsewhere
+ *  (32px tall, var(--radius-lg), fs-md, uppercase + 0.5px tracking) so
+ *  the modal's actions sit visually next to UIButton instances elsewhere
  *  in the app. `flex: 1` makes Cancel + Download split the action
- *  column evenly. */
+ *  column evenly.
+ *
+ *  Why duplicate `UIButton`'s styling instead of using it here? UIButton
+ *  wraps its <button> in an inline-flex <span> (so the hover tooltip can
+ *  position absolutely against it). That wrapper fights `flex: 1`
+ *  fill — the parent's flex box sees the wrapper, not the button — so
+ *  Cancel/Download would not split evenly. The fix is local: rebuild
+ *  the same visual contract directly on a bare <button>. */
 function btnBase(disabled: boolean): Record<string, string | number> {
   return {
     flex: 1,
     minWidth: 0,
     height: 32,
     padding: '0 14px',
-    borderRadius: 6,
+    borderRadius: 'var(--radius-lg)',
     fontSize: 'var(--fs-md)',
-    fontFamily: "'DM Mono', monospace",
+    fontFamily: 'var(--font-mono)',
     textTransform: 'uppercase',
     letterSpacing: '0.5px',
     display: 'inline-flex',
@@ -564,7 +461,7 @@ function btnSecondary(disabled: boolean): Record<string, string | number> {
 function btnPrimary(disabled: boolean): Record<string, string | number> {
   return {
     ...btnBase(disabled),
-    color: '#fff',
+    color: 'var(--text-on-accent)',
     border: '1px solid var(--accent)',
     background: 'var(--accent)',
     opacity: disabled ? 0.6 : 1,

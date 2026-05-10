@@ -1,8 +1,8 @@
 import { signal, computed } from '@preact/signals';
-import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, BridgeKeyframe, CircleLayer, EasingConfig } from './types';
+import type { Project, MetaballGroup, GroupState, CircleState, Keyframe, CircleLayer, EasingConfig } from './types';
 import {
-  DEFAULT_CONNECTION, DEFAULT_EASING, DEFAULT_RELATION, bridgePairKey, nextGroupColor, uid,
-  splitLegacyKeyframes, zipChannelsToLegacy, applyLegacyKeyframes, migrateCircleLayer,
+  DEFAULT_CONNECTION, DEFAULT_EASING, bridgePairKey, nextGroupColor, uid,
+  splitLegacyKeyframes, zipChannelsToLegacy, applyLegacyKeyframes,
 } from './types';
 import { sampleCircle, interpolateBridge } from '../engine/interpolation';
 import { pushSnapshot } from './history';

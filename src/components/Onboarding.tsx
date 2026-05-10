@@ -1,5 +1,5 @@
-import { zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
-import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'preact/hooks';
+import { zipChannelsToLegacy } from '../model/types';
+import { useEffect, useRef, useState, useMemo } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { TourDemo } from './TourDemo';
 import { showEasingCurves, selectedGroupId, selectedLayerId, selectedSegmentIdx, project } from '../model/store';
@@ -351,6 +351,22 @@ export function Onboarding() {
   const rect = found?.rect ?? null;
   const targetEl = found?.el ?? null;
 
+  // Resolve ping selectors to centre-points so the dots can be absolutely
+  // positioned. Re-run on tick (resize, layout shifts). Lifted above the
+  // `if (!active) return null` early-out so all hooks run on every render
+  // — react-hooks/rules-of-hooks requires stable hook order.
+  const pingPoints = useMemo(() => {
+    void tick;
+    if (!current?.pings) return [];
+    return current.pings
+      .map(sel => document.querySelector<HTMLElement>(sel))
+      .filter(Boolean)
+      .map(el => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+  }, [step, active, tick]);
+
   if (!active) return null;
 
   const vw = window.innerWidth;
@@ -403,20 +419,6 @@ export function Onboarding() {
 
   const cardPos = placeCard(holeRect, vw, vh, cardSize.w, cardSize.h);
   const isLast = step === STEPS.length - 1;
-
-  // Resolve ping selectors to centre-points so the dots can be absolutely
-  // positioned. Re-run on tick (resize, layout shifts).
-  const pingPoints = useMemo(() => {
-    void tick;
-    if (!current?.pings) return [];
-    return current.pings
-      .map(sel => document.querySelector<HTMLElement>(sel))
-      .filter(Boolean)
-      .map(el => {
-        const r = (el as HTMLElement).getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      });
-  }, [step, active, tick]);
 
   return (
     <div class="onb-root" role="dialog" aria-label="Welcome tour">

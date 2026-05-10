@@ -1,8 +1,8 @@
-import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, selectedChannel, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
+import { useEffect, useState, useRef } from 'preact/hooks';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, currentFrame, setKeyframeAtCurrentFrame, removeGroup, removeCircleFromGroup, snapToPixel, relationPreviewCircleId, relationHoveredTargetId, selectedMultiKeyframes, selectedMultiSegments, clearMultiSelection, effectiveMultiLayers, alignCircles, easingEqual, getSelectedSegmentEasings, applyEasingToSelectedSegments, selectedBridge, selectedBridgeSegmentIdx, setBridgeSegmentEasing, getBridgeProgressAtCurrentFrame, setBridgeProgressAtCurrentFrame, type AlignMode } from '../model/store';
 import { EasingPicker } from './EasingPicker';
 import { sampleCircle } from '../engine/interpolation';
-import { UIInput, UIColorPicker, UIButton, UISlider, panelStyle, sectionLabel } from './UI';
+import { UIInput, UIColorPicker, UIButton, UISlider, UIPanel, UIPanelLabel } from './UI';
 import { Trash, ArrowRight } from 'iconoir-react';
 import { DEFAULT_EASING, type EasingConfig, type CircleLayer, zipChannelsToLegacy, splitLegacyKeyframes } from '../model/types';
 
@@ -170,7 +170,7 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
   };
 
   return (
-    <div style={panelStyle}>
+    <UIPanel>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{
           fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
@@ -184,12 +184,12 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
       </div>
 
       <div>
-        <div style={sectionLabel}>Name</div>
+        <UIPanelLabel>Name</UIPanelLabel>
         <UIInput type="text" value={group.name} onChange={updateName} />
       </div>
 
       <div>
-        <div style={sectionLabel}>Fill Color</div>
+        <UIPanelLabel>Fill Color</UIPanelLabel>
         <UIColorPicker color={group.color} onChange={updateColor} />
       </div>
 
@@ -206,7 +206,7 @@ function GroupPropertiesPanel({ group }: { group: import('../model/types').Metab
 
       {/* Alignment lives in its own floating card above this panel —
           rendered by RightSidebar from `AlignmentButtons` directly. */}
-    </div>
+    </UIPanel>
   );
 }
 
@@ -246,7 +246,7 @@ function SegmentEditor({ groupId, layerId, layer, seg }: {
   };
 
   return (
-    <div style={panelStyle}>
+    <UIPanel>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           {layer.name}
@@ -267,13 +267,13 @@ function SegmentEditor({ groupId, layerId, layer, seg }: {
       </div>
 
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px' }}>
-        <div style={sectionLabel}>Easing</div>
+        <UIPanelLabel>Easing</UIPanelLabel>
         <EasingPicker
           value={kfFrom.easing}
           onChange={updateSegmentEasing}
         />
       </div>
-    </div>
+    </UIPanel>
   );
 }
 
@@ -308,7 +308,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
   };
 
   return (
-    <div style={panelStyle}>
+    <UIPanel>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           {layer.name}
@@ -351,7 +351,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
       {/* Alignment + Relation editor both live in their own floating
           cards above/around this panel — rendered by RightSidebar from
           `AlignmentButtons` and `RelationEditor` directly. */}
-    </div>
+    </UIPanel>
   );
 }
 
@@ -389,7 +389,7 @@ export function AlignmentButtons({ layerIds }: { layerIds: string[] }) {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-        <div style={sectionLabel}>{isSingle ? 'Align to canvas' : `Align (${layerIds.length})`}</div>
+        <UIPanelLabel>{isSingle ? 'Align to canvas' : `Align (${layerIds.length})`}</UIPanelLabel>
       </div>
       {/* Single row, borderless ghost icons — matches the transport-button
           visual weight so the panel doesn't look like a separate form. */}
@@ -424,7 +424,7 @@ function alignBtnStyle(disabled?: boolean): Record<string, string> {
     padding: '0',
     cursor: disabled ? 'default' : 'pointer',
     opacity: disabled ? '0.35' : '1',
-    transition: 'background 0.12s, color 0.12s',
+    transition: 'background var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out)',
   };
 }
 
@@ -619,7 +619,7 @@ export function RelationEditor({ layer, group }: { layer: CircleLayer; group: ty
       style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexShrink: 0 }}>
-        <div style={sectionLabel}>Connects to</div>
+        <UIPanelLabel>Connects to</UIPanelLabel>
         <div style={{ display: 'flex', gap: '4px' }}>
           <button
             onClick={(e) => { e.stopPropagation(); setAllTargets(true); }}
@@ -691,7 +691,7 @@ function RelationRow({ name, connected, groupColor, onClick, onHoverIn, onHoverO
         border: 'none', borderRadius: '3px', cursor: 'pointer',
         textAlign: 'left', width: '100%',
         position: 'relative',
-        transition: 'background 0.12s, color 0.12s',
+        transition: 'background var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out)',
       }}
     >
       {/* Bullet: filled accent when connected, hollow ring when not */}
@@ -752,7 +752,7 @@ export function MultiSegmentEditor() {
   const onChange = (next: EasingConfig) => applyEasingToSelectedSegments(next);
 
   return (
-    <div style={panelStyle}>
+    <UIPanel>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           Segments
@@ -768,14 +768,14 @@ export function MultiSegmentEditor() {
       </div>
 
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px' }}>
-        <div style={sectionLabel}>Easing</div>
+        <UIPanelLabel>Easing</UIPanelLabel>
         {allSame ? (
           <EasingPicker value={easings[0]} onChange={onChange} />
         ) : (
           <MixedEasingPlaceholder onApply={() => onChange(DEFAULT_EASING)} />
         )}
       </div>
-    </div>
+    </UIPanel>
   );
 }
 
@@ -822,10 +822,10 @@ function MixedEasingPlaceholder({ onApply }: { onApply: () => void }) {
           style={{
             height: '24px',
             padding: '0 12px',
-            background: 'var(--accent, #ff6b35)',
-            color: '#fff',
+            background: 'var(--accent)',
+            color: 'var(--text-on-accent)',
             border: 0,
-            borderRadius: '3px',
+            borderRadius: 'var(--radius-sm)',
             fontSize: 'var(--fs-sm)',
             fontWeight: 600,
             cursor: 'pointer',
@@ -867,7 +867,7 @@ export function BridgeEditor() {
   const segEasing: EasingConfig = segStartKf?.easing ?? DEFAULT_EASING;
 
   return (
-    <div style={panelStyle}>
+    <UIPanel>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{
           fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
@@ -914,6 +914,6 @@ export function BridgeEditor() {
           />
         </div>
       )}
-    </div>
+    </UIPanel>
   );
 }

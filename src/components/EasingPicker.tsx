@@ -27,6 +27,14 @@ function handleColorA(a: number): string {
     : `rgba(232,228,222,${a})`;
 }
 
+/** Resolve `--accent` from CSS at draw time. Canvas 2D's `strokeStyle`
+ *  doesn't accept `var(...)`, so we read the computed value off the
+ *  document root. Cheap (one DOM read per redraw) and tracks any future
+ *  `--accent` customization without recompiling the canvas code. */
+function accentColor(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff6b35';
+}
+
 interface Props {
   value: EasingConfig;
   onChange: (config: EasingConfig) => void;
@@ -167,7 +175,7 @@ function EasingPreview({ config }: { config: EasingConfig }) {
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = '#ff6b35';
+    ctx.strokeStyle = accentColor();
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -297,7 +305,7 @@ export function BezierEditor({ bezier, onChange }: {
     ctx.beginPath();
     ctx.moveTo(p0.cx, p0.cy);
     ctx.bezierCurveTo(p1.cx, p1.cy, p2.cx, p2.cy, p3.cx, p3.cy);
-    ctx.strokeStyle = '#ff6b35';
+    ctx.strokeStyle = accentColor();
     ctx.lineWidth = 2;
     ctx.stroke();
 

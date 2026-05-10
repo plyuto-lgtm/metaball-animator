@@ -184,12 +184,12 @@ export function ConnectionDropdownContent() {
           color: isAtDefaults ? 'var(--text-dim)' : 'var(--text)',
           background: 'transparent',
           border: '1px solid var(--border)',
-          borderRadius: '4px',
+          borderRadius: 'var(--radius-md)',
           cursor: isAtDefaults ? 'default' : 'pointer',
           opacity: isAtDefaults ? 0.5 : 1,
           textTransform: 'uppercase',
           letterSpacing: '0.5px',
-          transition: 'background 0.12s, border-color 0.12s',
+          transition: 'background var(--dur-press) var(--ease-out), border-color var(--dur-press) var(--ease-out)',
         }}
         onMouseEnter={(e) => {
           if (isAtDefaults) return;
