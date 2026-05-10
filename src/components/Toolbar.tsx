@@ -5,12 +5,13 @@ import {
   nudgeStep, nudgeStepShift, setProjectName,
 } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Download, Magnet, NavArrowRight } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, Magnet, NavArrowRight, ViewGrid } from 'iconoir-react';
 import { UIButton, UIToggle } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
 import { themeChoice, setTheme, resolvedTheme, type ThemeChoice } from '../model/theme';
 import { ShortcutsModal } from './ShortcutsModal';
 import { startOnboarding } from './Onboarding';
+import { ProjectsSheet } from './ProjectsSheet';
 
 interface Props {
   onExport: () => void;
@@ -18,12 +19,35 @@ interface Props {
 
 export function Toolbar({ onExport }: Props) {
   const sep = <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />;
+  const [showProjects, setShowProjects] = useState(false);
 
   return (
     <>
       <div class="toolbar" data-tour="toolbar">
-        {/* ── Identity + menus ── */}
-        <span class="project-name">{project.value.name}</span>
+        {/* ── Projects switcher (opens a side sheet of saved projects) ──
+            Ghost variant so the icon sits flush with the brand wordmark
+            without a competing chrome border. */}
+        <UIButton
+          icon
+          variant="ghost"
+          active={showProjects}
+          onClick={() => setShowProjects(true)}
+          title="Projects"
+        >
+          <ViewGrid width={16} height={16} />
+        </UIButton>
+
+        {/* ── Identity + menus ──
+            The project name is capped at 160px and middle-truncated so a
+            long "My Animations Copy Copy" still reveals both ends. CSS
+            text-overflow only end-truncates, so we do it in JS. */}
+        <span
+          class="project-name"
+          title={project.value.name}
+          style={{ maxWidth: '160px', display: 'inline-block', overflow: 'hidden', whiteSpace: 'nowrap' }}
+        >
+          {middleTruncate(project.value.name, 18)}
+        </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginLeft: '6px' }}>
           <AboutMenu />
           <FileMenu onExportModal={onExport} />
@@ -60,8 +84,22 @@ export function Toolbar({ onExport }: Props) {
         {/* ── Primary action: Export ── */}
         <UIButton variant="primary" onClick={onExport} title="Export" noTooltip><Download width={16} height={16} /> Export</UIButton>
       </div>
+      {showProjects && <ProjectsSheet onClose={() => setShowProjects(false)} />}
     </>
   );
+}
+
+/** Middle-ellipsis a string when it exceeds `max` characters. CSS's
+ *  `text-overflow: ellipsis` can only chop the END — useful for paths and
+ *  IDs where the suffix often disambiguates duplicates ("Foo Copy",
+ *  "Foo Copy Copy"). Splits the budget evenly, with a single ellipsis
+ *  glyph between the two halves. */
+function middleTruncate(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const keep = max - 1; // reserve one slot for the ellipsis
+  const head = Math.ceil(keep / 2);
+  const tail = Math.floor(keep / 2);
+  return `${s.slice(0, head)}…${s.slice(-tail)}`;
 }
 
 // ─── Dropdown shell hook ────────────────────────────────────────────
@@ -109,7 +147,7 @@ function AboutMenu() {
         <div class="dropdown-menu" style={{ left: 0, right: 'auto', minWidth: '240px', top: '100%', marginTop: '4px', padding: '12px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ fontFamily: "'Instrument Serif', serif", fontSize: '22px', color: 'var(--blob)', lineHeight: 1 }}>
-              {project.value.name}
+              Metaballer
             </div>
             <InfoRow label="Version" value={APP_VERSION} />
             <InfoRow label="Updated" value={APP_UPDATED} />

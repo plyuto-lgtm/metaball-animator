@@ -40,3 +40,11 @@ export function canUndo(): boolean {
 export function canRedo(): boolean {
   return redoStack.length > 0;
 }
+
+/** Reset history. Call when swapping the project signal to a different
+ *  project — undoing across project boundaries would silently rewind the
+ *  outgoing project's edits onto the new one. */
+export function clearHistory(): void {
+  undoStack.length = 0;
+  redoStack.length = 0;
+}

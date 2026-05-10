@@ -218,7 +218,7 @@ export function toggleBridgeGroupExpanded(groupId: string, layerId: string): voi
  *  every bridge row everywhere without disturbing whichever ones the
  *  user had expanded. Doesn't change project data; it's purely a
  *  view filter. */
-export const bridgesVisible = signal<boolean>(true);
+export const bridgesVisible = signal<boolean>(false);
 
 export function toggleBridgesVisible(): void {
   bridgesVisible.value = !bridgesVisible.value;
@@ -737,12 +737,12 @@ export function addGroup(): void {
   const idx = p.groups.length + 1;
   const cx = p.viewport.width / 2;
   const cy = p.viewport.height / 2;
-  const r = getLastUsedRadius();
-  // New metaball lands as a single circle at the canvas center using
-  // the last-used size. Users grow the group from there (the layer
-  // panel "+" auto-bridges new items into the chain).
+  // New metaball is always a fixed-size pair of circles symmetrically
+  // placed around the canvas center, so additions look identical and
+  // never drift offscreen regardless of what the user was last editing.
   const g = createGroup(`Group ${idx}`, [
-    { x: cx, y: cy, r },
+    { x: cx - 80, y: cy, r: 60 },
+    { x: cx + 80, y: cy, r: 60 },
   ]);
   project.value = { ...p, groups: [...p.groups, g] };
   selectedGroupId.value = g.id;
