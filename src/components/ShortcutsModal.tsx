@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
-import { resolvedTheme } from '../model/theme';
+import { useState } from 'preact/hooks';
+import { UIModal } from './UI';
 
 interface Props {
   onClose: () => void;
@@ -29,32 +29,24 @@ const ArrowU = <Arrow dir="up" />;
 const ArrowD = <Arrow dir="down" />;
 
 /** Key pill — mirrors the Mac OS shortcut-card aesthetic: filled rounded
- *  badge with compact glyph. Inherits the modal's font (Arial). */
+ *  badge with compact glyph. Inherits the modal's font (Arial).
+ *
+ *  Active vs inactive shifts shade rather than hue — `--fg-a-25` reads
+ *  as a soft press-target on either theme; `--fg-a-50` lifts the active
+ *  card's keys to read as the focused row. Glyph stays at high opacity
+ *  via `--text-bright` so the key cap reads cleanly on both shades. */
 function Kbd({ children, dark }: { children: any; dark?: boolean }) {
-  // Neutral grays — the project's --text/--text-dim tokens carry a warm
-  // tint that doesn't match the rest of the chrome here. Hex values stay
-  // theme-stable.
-  //
-  // Dark mode: stay in the gray family with a white glyph (a "key on a
-  // mech keyboard" look). Inactive = mid-gray, active = brighter gray.
-  // Light mode: the existing inversion still reads best — dark glyph on
-  // a gray pill or dark pill on white.
-  const isDark = resolvedTheme.value === 'dark';
-  const bg = isDark
-    ? (dark ? '#3a3a3a' : '#222224')
-    : (dark ? '#1a1a1a' : '#8a8a8a');
-  const fg = isDark ? '#ffffff' : '#ffffff';
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       minWidth: 22, height: 20,
       padding: '0 6px',
-      background: bg,
-      color: fg,
-      transition: 'background 0.6s ease, color 0.6s ease',
-      borderRadius: 4,
+      background: dark ? 'var(--fg-a-50)' : 'var(--fg-a-25)',
+      color: 'var(--text-bright)',
+      transition: 'background var(--dur-base) var(--ease-out)',
+      borderRadius: 'var(--radius-md)',
       fontFamily: 'inherit',
-      fontSize: 11,
+      fontSize: 'var(--fs-md)',
       fontWeight: 600,
       letterSpacing: '0.3px',
       lineHeight: 1,
@@ -72,7 +64,7 @@ function Combo({ keys, dark }: { keys: any[]; dark?: boolean }) {
         <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
           <Kbd dark={dark}>{k}</Kbd>
           {i < keys.length - 1 && (
-            <span style={{ color: 'var(--text-dim)', fontSize: 11 }}>+</span>
+            <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>+</span>
           )}
         </span>
       ))}
@@ -137,76 +129,36 @@ export function ShortcutsModal({ onClose }: Props) {
   // and fades the rest to 20% so the eye lands on the focused group.
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <div
-      class="modal-backdrop"
-      style={{
-        position: 'fixed', inset: 0, zIndex: 100,
-        background: 'rgba(0,0,0,0.6)',
-        backdropFilter: 'blur(4px)',
-        WebkitBackdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div
-        class="modal-panel"
-        style={{
-          background: 'var(--bg-panel)',
-          border: '0.5px solid var(--outline-panel)',
-          borderRadius: '10px',
-          boxShadow: 'var(--shadow-panel)',
-          padding: '14px',
-          width: '100%',
-          maxWidth: '720px',
-          maxHeight: 'calc(100vh - 48px)',
-          display: 'flex', flexDirection: 'column', gap: '12px',
-          // Arial — mirrors the Mac shortcut-card reference and reads
-          // more compact than DM Mono for descriptive prose.
-          fontFamily: 'Arial, system-ui, sans-serif',
-        }}
-      >
-        {/* Match Export's header: serif title in-flow, no separator bar. */}
-        <div style={{
-          fontSize: 20,
-          color: 'var(--text-bright)',
-          fontFamily: "'Instrument Serif', serif",
-          lineHeight: 1,
-          marginBottom: 10,
-        }}>
-          Shortcuts
-        </div>
-
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, 1fr)',
-          gap: 8,
-          alignContent: 'start',
-          overflowY: 'auto',
-        }}>
-          {SECTIONS.map((section, i) => (
-            <SectionCard
-              key={section.title}
-              section={section}
-              // Buttons stay dark until SOMETHING is hovered, at which point
-              // only the hovered card keeps the active color and the rest
-              // fade to the inactive gray. The default "everything dark"
-              // state reads as a confident reference card; on hover, focus
-              // narrows to the section the user is reading.
-              dark={hoverIdx === null || hoverIdx === i}
-              onEnter={() => setHoverIdx(i)}
-              onLeave={() => setHoverIdx(prev => prev === i ? null : prev)}
-            />
-          ))}
-        </div>
+    <UIModal onClose={onClose} title="Shortcuts" maxWidth={720} padding="14px">
+      <div style={{
+        // Arial — mirrors the Mac shortcut-card reference and reads
+        // more compact than DM Mono for descriptive prose.
+        fontFamily: 'Arial, var(--font-sans)',
+        marginTop: 10,
+        display: 'grid',
+        gridTemplateColumns: 'repeat(2, 1fr)',
+        gap: 8,
+        alignContent: 'start',
+        overflowY: 'auto',
+      }}>
+        {SECTIONS.map((section, i) => (
+          <SectionCard
+            key={section.title}
+            section={section}
+            // Default = all cards dim. Hovering one card lifts ITS keys
+            // to the brighter shade, leaving the rest dim. Inverting the
+            // earlier "all-dark-by-default, hover-fades-others" treatment
+            // — the brighten-on-hover reads as a positive signal so the
+            // hover affordance is discoverable, where before the hover
+            // narrowing was invisible until you'd already discovered it.
+            dark={hoverIdx === i}
+            onEnter={() => setHoverIdx(i)}
+            onLeave={() => setHoverIdx(prev => prev === i ? null : prev)}
+          />
+        ))}
       </div>
-    </div>
+    </UIModal>
   );
 }
 
@@ -222,12 +174,12 @@ function SectionCard({ section, dark, onEnter, onLeave }: {
       onMouseLeave={onLeave}
       style={{
         border: '0.5px solid var(--outline-panel)',
-        borderRadius: 8,
+        borderRadius: 'var(--radius-xl)',
         padding: 16,
       }}
     >
       <div style={{
-        fontSize: 10, color: 'var(--text-dim)',
+        fontSize: 'var(--fs-sm)', color: 'var(--text-dim)',
         textTransform: 'uppercase', letterSpacing: '0.8px',
         marginBottom: 16,
       }}>
@@ -250,7 +202,7 @@ function RowItem({ row, dark }: { row: Row; dark?: boolean }) {
       gap: 10,
     }}>
       <Combo keys={keys} dark={dark} />
-      <span style={{ fontSize: 13, color: 'var(--text)' }}>
+      <span style={{ fontSize: 'var(--fs-lg)', color: 'var(--text)' }}>
         {row.action && (
           <span style={{ color: 'var(--text-dim)', fontStyle: 'italic', marginRight: 6 }}>
             {row.action}

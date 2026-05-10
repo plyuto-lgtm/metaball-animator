@@ -13,7 +13,7 @@ import { UIButton } from './UI';
  *  active/inactive coloring still drives it. */
 function BridgeOn({ width = 16, height = 16 }: { width?: number; height?: number }) {
   return (
-    <svg width={width} height={height} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor">
+    <svg width={width} height={height} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M4.5 14.5C3.11929 14.5 2 13.3807 2 12C2 10.6193 3.11929 9.5 4.5 9.5C5.88071 9.5 7 10.6193 7 12C7 13.3807 5.88071 14.5 4.5 14.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       <path d="M19.5 14.5C18.1193 14.5 17 13.3807 17 12C17 10.6193 18.1193 9.5 19.5 9.5C20.8807 9.5 22 10.6193 22 12C22 13.3807 20.8807 14.5 19.5 14.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       <path d="M7 12L17 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -27,7 +27,7 @@ function BridgeOn({ width = 16, height = 16 }: { width?: number; height?: number
  *  LinkSlash but consistent with our custom on-state. */
 function BridgeOff({ width = 16, height = 16 }: { width?: number; height?: number }) {
   return (
-    <svg width={width} height={height} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor">
+    <svg width={width} height={height} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M4.62162 9.50291C4.58132 9.50098 4.54078 9.5 4.5 9.5C4.45922 9.5 4.41868 9.50098 4.37838 9.50291M4.62162 14.4971C4.58132 14.499 4.54078 14.5 4.5 14.5C4.45922 14.5 4.41868 14.499 4.37838 14.4971M2.00181 11.9039C2.00061 11.9358 2 11.9678 2 12C2 12.0322 2.00061 12.0642 2.00181 12.0961M6.99819 11.9039C6.99939 11.9358 7 11.9678 7 12C7 12.0322 6.99939 12.0642 6.99819 12.0961" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       <path d="M19.5 14.5C18.1193 14.5 17 13.3807 17 12C17 10.6193 18.1193 9.5 19.5 9.5C20.8807 9.5 22 10.6193 22 12C22 13.3807 20.8807 14.5 19.5 14.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       <path d="M17 12L12 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />

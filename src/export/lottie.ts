@@ -1,5 +1,5 @@
 import type { Project } from '../model/types';
-import { bakeFrames, isEllipse, type BakedFrame, type BakedPath, type BakedShape, type BakedEllipse } from './bake';
+import { bakeFrames, isEllipse, type BakedFrame, type BakedPath, type BakedShape } from './bake';
 
 export function exportLottie(proj: Project): object {
   const frames = bakeFrames(proj);

@@ -6,9 +6,9 @@ import {
 } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
 import { Undo, Redo, Bug, Download, Magnet, NavArrowRight, ViewGrid } from 'iconoir-react';
-import { UIButton, UIToggle } from './UI';
+import { UIButton, UIToggle, UISegmented } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
-import { themeChoice, setTheme, resolvedTheme, type ThemeChoice } from '../model/theme';
+import { themeChoice, setTheme, type ThemeChoice } from '../model/theme';
 import { ShortcutsModal } from './ShortcutsModal';
 import { startOnboarding } from './Onboarding';
 import { ProjectsSheet } from './ProjectsSheet';
@@ -353,18 +353,31 @@ function SettingsMenu() {
 
           {/* Quick-flip toggle — sits directly above the theme tabs so the
               two "visible-at-a-glance" controls group together at the
-              bottom of the menu. UIToggle stopPropagations so the whole
-              row stays clickable without double-firing. */}
-          <button
+              bottom of the menu. The row is a `div` with role="button"
+              (not a `<button>`) because UIToggle itself renders a button
+              and the nested-button pattern fails a11y rules and warns
+              in the console. UIToggle's onClick already
+              `stopPropagation`s, so toggle clicks land on the toggle
+              alone; row clicks (or Enter/Space) flip the value via the
+              row handler. */}
+          <div
+            role="button"
+            tabIndex={0}
             class={`dropdown-item ${clipToCanvas.value ? 'active' : ''}`}
             onClick={() => { clipToCanvas.value = !clipToCanvas.value; }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                clipToCanvas.value = !clipToCanvas.value;
+              }
+            }}
           >
             <span style={{ flex: 1 }}>Clip to canvas</span>
             <UIToggle
               checked={clipToCanvas.value}
               onChange={(v) => { clipToCanvas.value = v; }}
             />
-          </button>
+          </div>
 
           <div class="dropdown-sep" />
 
@@ -439,56 +452,20 @@ function SubmenuItem({ label, hovered, onEnter, onLeave, children }: {
  *  which suits a three-way choice that's cheap to expose inline. */
 function ThemeSegment() {
   const choice = themeChoice.value;
-  // Tab visuals split by theme:
-  //   • dark: the panel background matches the dropdown itself, so a
-  //     neutral pill disappears; use a soft accent tint + orange label.
-  //   • light: `--accent-dim` on a near-white panel reads as muddy pink,
-  //     so use a crisp white pill with a subtle lift shadow (classic
-  //     segmented-control look) and the bright text colour.
-  const isLight = resolvedTheme.value === 'light';
-  const selBg = isLight ? 'var(--bg-panel)' : 'var(--accent-dim)';
-  const selColor = isLight ? 'var(--text-bright)' : 'var(--accent)';
-  const selShadow = isLight ? '0 1px 2px rgba(0,0,0,0.08)' : 'none';
-
-  const options: { value: ThemeChoice; label: string }[] = [
-    { value: 'light', label: 'Light' },
-    { value: 'dark',  label: 'Dark'  },
-    { value: 'auto',  label: 'Auto'  },
+  const options: { id: ThemeChoice; label: string }[] = [
+    { id: 'light', label: 'Light' },
+    { id: 'dark',  label: 'Dark'  },
+    { id: 'auto',  label: 'Auto'  },
   ];
   return (
     <div style={{ padding: '6px 8px 8px' }}>
-      <div style={{
-        display: 'flex',
-        gap: 2,
-        padding: 2,
-        background: 'var(--fg-a-04)',
-        borderRadius: 6,
-      }}>
-        {options.map(opt => {
-          const selected = choice === opt.value;
-          return (
-            <button
-              key={opt.value}
-              class="ui-btn"
-              onClick={() => setTheme(opt.value)}
-              style={{
-                flex: 1,
-                height: 22,
-                border: 'none',
-                borderRadius: 4,
-                background: selected ? selBg : 'transparent',
-                color: selected ? selColor : 'var(--text)',
-                boxShadow: selected ? selShadow : 'none',
-                fontFamily: "'DM Mono', monospace",
-                fontSize: 'var(--fs-md)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.5px',
-                cursor: 'pointer',
-              }}
-            >{opt.label}</button>
-          );
-        })}
-      </div>
+      <UISegmented
+        options={options}
+        value={choice}
+        onChange={(v) => setTheme(v)}
+        height={22}
+        fontSize="var(--fs-md)"
+      />
     </div>
   );
 }

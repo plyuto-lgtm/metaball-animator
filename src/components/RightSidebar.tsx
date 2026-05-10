@@ -7,23 +7,27 @@ type Corner = 'rb' | 'rt' | 'lb' | 'lt';
 const MARGIN = 12;
 
 export function RightSidebar() {
-  // Show whenever there's a group focus OR a cross-group multi-selection
-  // (the alignment-only panel needs to render even when the multi-set was
-  // promoted purely from "all keyframes selected" without a primary group),
-  // OR a multi-segment selection (segments don't promote layers, so we'd
-  // bail early without this branch).
-  if (
-    !selectedGroupId.value
-    && effectiveMultiLayers.value.size < 2
-    && selectedMultiSegments.value.size < 2
-    && !selectedBridge.value
-  ) return null;
-
+  // Hooks have to run on every render — Preact / React rules-of-hooks.
+  // The early "is the sidebar visible at all?" check used to live above
+  // the hook calls; it now sits below them so the hook order stays
+  // stable across renders. Hooks themselves are cheap (a few ref/state
+  // slots) so the cost of always-running them is negligible.
   const [corner, setCorner] = useState<Corner>('rb');
   const [dragging, setDragging] = useState(false);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
+
+  // Show whenever there's a group focus OR a cross-group multi-selection
+  // (the alignment-only panel needs to render even when the multi-set was
+  // promoted purely from "all keyframes selected" without a primary group),
+  // OR a multi-segment selection (segments don't promote layers, so we'd
+  // bail early without this branch).
+  const sidebarHidden =
+    !selectedGroupId.value
+    && effectiveMultiLayers.value.size < 2
+    && selectedMultiSegments.value.size < 2
+    && !selectedBridge.value;
 
   const onPointerDown = useCallback((e: PointerEvent) => {
     const panel = panelRef.current;
@@ -129,6 +133,8 @@ export function RightSidebar() {
     const layer = group.circles.find(c => c.id === layerId);
     return layer ? { layer, group } : null;
   })();
+
+  if (sidebarHidden) return null;
 
   return (
     <div

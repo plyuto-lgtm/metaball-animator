@@ -47,10 +47,41 @@
   /* Shadows */
   --shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.4);
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.5);
+  /* Pill / segmented-control selected-state lift. Only renders in light
+     mode (in dark mode the segment fills with --accent-dim and the
+     shadow becomes invisible noise). */
+  --shadow-pill: 0 1px 2px rgba(0,0,0,0.08);
+
+  /* Modal/sheet backdrop scrim. The blur token accompanies it for
+     modals; sheets opt out of the blur (see .projects-backdrop). */
+  --bg-scrim: rgba(0,0,0,0.6);
+  --blur-scrim: blur(4px);
+  /* Glass surface blur — used by every popover, dropdown, and floating
+     panel. One number, one place. */
+  --blur-glass: blur(16px);
+
+  /* Surface elevated above --bg (used for the floating "Add" button on
+     the canvas, where --bg-panel would disappear into the dark canvas).
+     In light mode panel and elevated read the same; the polarity flip
+     happens in [data-theme="dark"] below. */
+  --bg-elevated: var(--bg-panel);
+  --bg-elevated-hover: var(--bg-panel);
+
+  /* Foreground on a primary (accent) fill — pure white in both themes
+     because the orange accent is dark enough that black would lose. */
+  --text-on-accent: #fff;
 
   --timeline-height: 260px;
   --layer-sidebar-width: 240px;
   --toolbar-height: 40px;
+
+  /* Font families */
+  --font-mono: 'DM Mono', monospace;
+  --font-serif: 'Instrument Serif', serif;
+  /* `system-ui` first — the OS UI font reads cleanly across platforms
+     and avoids a blocking webfont fetch for tooltips/help bubbles where
+     latency would be perceptible. */
+  --font-sans: system-ui, -apple-system, sans-serif;
 
   /* Font scale */
   --fs-xs: 9px;
@@ -58,6 +89,17 @@
   --fs-md: 11px;
   --fs-lg: 13px;
   --fs-xl: 16px;
+  /* Display — Instrument Serif modal/sheet titles */
+  --fs-display: 20px;
+
+  /* Border radius scale */
+  --radius-xs: 2px;   /* small pills (badges, micro-chips) */
+  --radius-sm: 3px;   /* tight controls (chip badges, swatch borders) */
+  --radius-md: 4px;   /* default (small buttons, dropdown items, kbd) */
+  --radius-lg: 6px;   /* medium buttons, segmented controls */
+  --radius-xl: 8px;   /* popovers, dropdown menus, floating panels */
+  --radius-modal: 10px; /* modal panels */
+  --radius-pill: 999px; /* pill buttons (toolbar accent) */
 
   /* Button sizing */
   --btn-sm: 24px;
@@ -67,6 +109,10 @@
   /* Danger color */
   --danger: #e05555;
   --danger-dim: rgba(224,85,85,0.08);
+  /* Stronger danger fill for press-target hovers (e.g., row delete
+     button) where `--danger-dim` disappears against the row's own
+     hover bg. Same relationship as `--accent-dim` → `--accent-hover`. */
+  --danger-dim-strong: rgba(224,85,85,0.20);
   --danger-border: rgba(224,85,85,0.3);
 
   /* Edited indicator — slider value text turns this color when the
@@ -102,6 +148,14 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Dark-theme elevated surface — warmer near-black so the floating
+   "Add" button reads above the dark canvas without competing with the
+   accent. Light mode keeps `--bg-panel` (the default in :root). */
+[data-theme="dark"] {
+  --bg-elevated: #232327;
+  --bg-elevated-hover: #2c2c30;
 }
 
 /* ── Light theme ── */
@@ -142,8 +196,13 @@
   --shadow-panel: 0 4px 14px rgba(0, 0, 0, 0.06);
   --shadow-popover: 0 4px 12px rgba(0, 0, 0, 0.08);
 
+  /* Light-mode scrim is lighter — a black 0.5 wash over a white-ish
+     panel landscape would feel oppressive. */
+  --bg-scrim: rgba(0,0,0,0.35);
+
   --danger: #ef4444;
   --danger-dim: rgba(239,68,68,0.12);
+  --danger-dim-strong: rgba(239,68,68,0.18);
   --danger-border: rgba(239,68,68,0.40);
 
   --edited: #2563eb;

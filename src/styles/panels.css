@@ -128,7 +128,10 @@
    `@starting-style` runs the entrance animation once on mount without
    needing JS state. */
 .projects-backdrop {
-  background: rgba(0,0,0,0.5);
+  /* Sheets opt out of `--blur-scrim` (kept literal to the class) — a
+     blurred editor pulls focus from the sheet content itself. The
+     scrim color matches modals so the global feel is consistent. */
+  background: var(--bg-scrim);
   opacity: 1;
   transition: opacity var(--dur-base) var(--ease-out);
 }
@@ -294,12 +297,27 @@
    panel scales from 0.96 + opacity 0 → 1 over ~220ms, ease-out. Origin
    stays centered (modals aren't anchored to a trigger, unlike popovers
    — Emil's distinction). `@starting-style` fires once on first paint
-   so the transition runs naturally on mount, no JS state needed. */
+   so the transition runs naturally on mount, no JS state needed.
+   Scrim color + blur live on the class itself so modals don't need to
+   restate them inline. */
 .modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-scrim);
+  backdrop-filter: var(--blur-scrim);
+  -webkit-backdrop-filter: var(--blur-scrim);
   opacity: 1;
   transition: opacity var(--dur-base) var(--ease-out);
 }
 .modal-panel {
+  background: var(--bg-panel);
+  border: 0.5px solid var(--outline-panel);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-panel);
   opacity: 1;
   transform: scale(1);
   transform-origin: center;
@@ -431,7 +449,7 @@
 
 .resize-handle-v:hover,
 .resize-handle-v:active {
-  background: rgba(255,107,53,0.2);
+  background: var(--accent-hover);
 }
 
 .resize-handle-h {
@@ -443,5 +461,5 @@
 
 .resize-handle-h:hover,
 .resize-handle-h:active {
-  background: rgba(255,107,53,0.15);
+  background: var(--accent-dim);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 /* Tiny self-contained animations embedded in onboarding cards. Each demo
  * renders into an SVG and loops via rAF — kept under ~50 lines per kind
@@ -65,8 +65,8 @@ function MergeDemo() {
         </filter>
       </defs>
       <g filter="url(#goo)">
-        <circle cx={cx1} cy={cy} r={r} fill="var(--accent, #ff6b35)" />
-        <circle cx={cx2} cy={cy} r={r} fill="var(--accent, #ff6b35)" />
+        <circle cx={cx1} cy={cy} r={r} fill="var(--accent)" />
+        <circle cx={cx2} cy={cy} r={r} fill="var(--accent)" />
       </g>
     </svg>
   );
@@ -96,9 +96,9 @@ function EasingDemo() {
   };
 
   const curves = [
-    { fn: linear, color: 'var(--text-dim, #888)', label: 'linear' },
-    { fn: easeOut, color: 'var(--accent, #ff6b35)', label: 'ease-out' },
-    { fn: bounce, color: 'var(--accent, #ff7a3d)', label: 'bounce', dashed: true },
+    { fn: linear, color: 'var(--text-dim)', label: 'linear' },
+    { fn: easeOut, color: 'var(--accent)', label: 'ease-out' },
+    { fn: bounce, color: 'var(--accent)', label: 'bounce', dashed: true },
   ];
 
   const path = (fn: (u: number) => number) => {
@@ -116,7 +116,7 @@ function EasingDemo() {
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
       {/* Playhead */}
       <line x1={x} y1={padY} x2={x} y2={padY + innerH}
-        stroke="var(--accent, #ff7a3d)" strokeWidth="1" opacity="0.35" />
+        stroke="var(--accent)" strokeWidth="1" opacity="0.35" />
       {/* Curves + dots */}
       {curves.map((c) => {
         const dotY = padY + (1 - c.fn(t)) * innerH;
@@ -158,11 +158,11 @@ function FlipDemo() {
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
       <path d={path.join(' ')} fill="none"
-        stroke="var(--accent, #ff6b35)" strokeWidth="1.75"
+        stroke="var(--accent)" strokeWidth="1.75"
         style={{ transition: 'd 200ms ease' }} />
-      <circle cx={dotX} cy={dotY} r="3.5" fill="var(--accent, #ff6b35)" />
+      <circle cx={dotX} cy={dotY} r="3.5" fill="var(--accent)" />
       <text x={W - padX} y={padY + innerH - 4} textAnchor="end"
-        font-size="9" fill="var(--text-dim, #888)"
+        font-size="9" fill="var(--text-dim)"
         font-family="'DM Mono', monospace" letter-spacing="0.5">
         {flipped ? 'FLIPPED' : 'FORWARD'}
       </text>
@@ -194,23 +194,23 @@ function KeyframesDemo() {
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
       {/* Track baseline */}
       <line x1={padX} y1={trackY} x2={W - padX} y2={trackY}
-        stroke="var(--border, rgba(0,0,0,0.18))" strokeWidth="1" />
+        stroke="var(--border)" strokeWidth="1" />
       {/* Diamonds */}
       {keys.map(k => {
         const dx = padX + k * innerW;
         return (
           <g transform={`translate(${dx} ${trackY}) rotate(45)`}>
-            <rect x={-4} y={-4} width="8" height="8" fill="var(--accent, #ff6b35)" />
+            <rect x={-4} y={-4} width="8" height="8" fill="var(--accent)" />
           </g>
         );
       })}
       {/* Playhead */}
       <line x1={px} y1={trackY - 12} x2={px} y2={trackY + 14}
-        stroke="var(--accent, #ff7a3d)" strokeWidth="1.25" />
+        stroke="var(--accent)" strokeWidth="1.25" />
       <polygon points={`${px - 4},${trackY - 12} ${px + 4},${trackY - 12} ${px},${trackY - 6}`}
-        fill="var(--accent, #ff7a3d)" />
+        fill="var(--accent)" />
       {/* Ball */}
-      <circle cx={ballX} cy={ballY} r="9" fill="var(--accent, #ff6b35)" />
+      <circle cx={ballX} cy={ballY} r="9" fill="var(--accent)" />
     </svg>
   );
 }
@@ -237,16 +237,16 @@ function InspectorDemo() {
         return (
           <g>
             <line x1="135" y1={y} x2={135 + sliderW} y2={y}
-              stroke="var(--border, rgba(0,0,0,0.18))" strokeWidth="2" strokeLinecap="round" />
+              stroke="var(--border)" strokeWidth="2" strokeLinecap="round" />
             <line x1="135" y1={y} x2={i === 0 ? slidX : 135 + (1 - eased) * sliderW * 0.6} y2={y}
-              stroke="var(--accent, #ff7a3d)" strokeWidth="2" strokeLinecap="round" />
+              stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />
             <circle cx={i === 0 ? slidX : 135 + (1 - eased) * sliderW * 0.6} cy={y}
-              r="4.5" fill="var(--panel-bg, #fff)"
-              stroke="var(--accent, #ff7a3d)" strokeWidth="1.5" />
+              r="4.5" fill="var(--bg-panel)"
+              stroke="var(--accent)" strokeWidth="1.5" />
           </g>
         );
       })}
-      <text x="135" y="28" font-size="9" fill="var(--text-dim, #888)"
+      <text x="135" y="28" font-size="9" fill="var(--text-dim)"
         font-family="'DM Mono', monospace" letter-spacing="0.5">
         RADIUS · COLOR
       </text>
