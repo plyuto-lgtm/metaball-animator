@@ -346,7 +346,7 @@ function CirclePropertyEditor({ groupId, layerId, layer, group }: {
           radius (which still drives the metaball math). Keeps storage
           stable while letting the UI speak in diameter, matching how
           design tools express "circle size". */}
-      <UIInput label="⌀" value={snapToPixel.value ? Math.round(interpolated.r * 2) : interpolated.r * 2} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v / 2 })} min={10} max={600} inline />
+      <UIInput label="⌀" value={snapToPixel.value ? Math.round(interpolated.r * 2) : interpolated.r * 2} step={snapToPixel.value ? 1 : 0.1} shiftStep={10} onChange={v => updateProp({ radius: v / 2 })} min={0} max={600} inline />
 
       {/* Alignment + Relation editor both live in their own floating
           cards above/around this panel — rendered by RightSidebar from

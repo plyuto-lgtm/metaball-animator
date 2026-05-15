@@ -15,6 +15,7 @@ import {
   clearMultiSelection, clipToCanvas,
   selectedMultiLayers, toggleMultiLayer, effectiveMultiLayers,
   hoveredBridge, selectedBridge, selectedBridgeSegmentIdx,
+  selectedCanvas,
 } from '../model/store';
 import { resolvedTheme } from '../model/theme';
 
@@ -321,6 +322,7 @@ export class ViewportRenderer {
           };
           selectedGroupId.value = gs.groupId;
           if (layerId) selectedLayerId.value = layerId;
+          selectedCanvas.value = false;
           this.canvas.setPointerCapture(e.pointerId);
           return;
         }
@@ -328,15 +330,15 @@ export class ViewportRenderer {
     }
 
     // Missed every circle — deselect group/layer/segment, bridge, and any
-    // multi-selections, then fall through to panning. Users expect "click
-    // empty canvas" to clear the current selection just like clicking
-    // away in a design tool.
+    // multi-selections, then promote the canvas itself as the focus so
+    // the right sidebar can show its inspector (bg color, dimensions…).
     selectedGroupId.value = null;
     selectedLayerId.value = null;
     selectedSegmentIdx.value = null;
     selectedBridge.value = null;
     selectedBridgeSegmentIdx.value = null;
     clearMultiSelection();
+    selectedCanvas.value = true;
 
     // Pan
     this.panning = true;
@@ -1307,8 +1309,10 @@ export class ViewportRenderer {
     // Right
     if (visR > vp.width) ctx.fillRect(vp.width, Math.max(0, visT), visR - vp.width, Math.min(vp.height, visB) - Math.max(0, visT));
 
-    // Canvas area — opaque fill
-    ctx.fillStyle = tc.canvasFill;
+    // Canvas area — opaque fill. Project-defined `bgColor` wins (it
+    // persists in the blob and exports), falling back to the theme's
+    // neutral when unset.
+    ctx.fillStyle = project.value.bgColor || tc.canvasFill;
     ctx.fillRect(0, 0, vp.width, vp.height);
   }
 

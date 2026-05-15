@@ -1,4 +1,4 @@
-import { project, currentFrame, selectedGroupId, selectedLayerId, selectedChannel, effectiveMultiLayers, toggleMultiLayer, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, isGroupCollapsedDisplay, toggleGroupCollapsed, draggingGroupId, dragOverGroupId, dragOverPosition, moveGroup, isItemExpanded, toggleItemExpanded, selectedBridge, selectBridge, hoveredBridge, isBridgeGroupExpanded, toggleBridgeGroupExpanded, BRIDGE_GROUP_THRESHOLD, bridgesVisible } from '../model/store';
+import { project, currentFrame, selectedGroupId, selectedLayerId, selectedChannel, effectiveMultiLayers, selectedMultiLayers, toggleMultiLayer, selectAllKeyframesForLayers, clearMultiSelection, addCircleToGroup, removeCircleFromGroup, isGroupCollapsedDisplay, toggleGroupCollapsed, draggingGroupId, dragOverGroupId, dragOverPosition, moveGroup, isItemExpanded, toggleItemExpanded, selectedBridge, selectBridge, hoveredBridge, isBridgeGroupExpanded, toggleBridgeGroupExpanded, BRIDGE_GROUP_THRESHOLD, bridgesVisible } from '../model/store';
 import { Plus, Trash, NavArrowDown } from 'iconoir-react';
 import type { MetaballGroup, CircleLayer } from '../model/types';
 import { bridgePairKey } from '../model/types';
@@ -181,7 +181,11 @@ function LayerItemWithBridges({ group, circle, canDelete }: {
   const layerHasBridgeSelected = itemExpanded && sb && sb.groupId === group.id
     && sb.layerId === circle.id;
   const groupOnlySelected = selectedGroupId.value === group.id && selectedLayerId.value === null && !sb;
-  const blockSelected = groupOnlySelected || (selectedLayerId.value === circle.id && !sb) || !!layerHasBridgeSelected;
+  // Multi-selected siblings are part of the active set too — propagating
+  // `blockSelected` to them tints their Position/Size sub-rows with the
+  // accent-faint chrome, so a range-select reads as a unified block of
+  // selected layers instead of "header is highlighted, contents aren't".
+  const blockSelected = groupOnlySelected || (selectedLayerId.value === circle.id && !sb) || !!layerHasBridgeSelected || effectiveMultiLayers.value.has(circle.id);
 
   const selectThisLayer = () => focusRow(group.id, circle.id);
 
@@ -280,10 +284,33 @@ function LayerItem({ layerId, name, groupId, canDelete, hasConnections, expanded
       class={`layer-item ${blockSelected ? 'selected' : ''} ${isPrimaryFocus ? 'primary' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${expanded ? 'bridges-expanded' : ''}`}
       onClick={(e: MouseEvent) => {
         if (e.shiftKey) {
-          // Shift-click: toggle this layer in the multi-selection set.
-          // Keeps single-layer selection in sync so the editor panel
-          // follows the most recently clicked layer.
+          // Shift-click → range select (Finder/Photoshop semantics).
+          // Builds the flat layer order across all groups, then selects
+          // every item between the anchor (current primary) and the
+          // clicked item, inclusive. Falls back to toggle when there's
+          // no anchor yet so a lone shift-click still adds an item.
           selectedBridge.value = null;
+          const anchorId = selectedLayerId.value;
+          if (anchorId && anchorId !== layerId) {
+            const flat: { groupId: string; layerId: string }[] = [];
+            for (const g of project.value.groups) {
+              for (const c of g.circles) flat.push({ groupId: g.id, layerId: c.id });
+            }
+            const aIdx = flat.findIndex(x => x.layerId === anchorId);
+            const bIdx = flat.findIndex(x => x.layerId === layerId);
+            if (aIdx >= 0 && bIdx >= 0) {
+              const [lo, hi] = aIdx < bIdx ? [aIdx, bIdx] : [bIdx, aIdx];
+              const next = new Set<string>();
+              for (let i = lo; i <= hi; i++) next.add(flat[i].layerId);
+              selectedMultiLayers.value = next;
+              selectedGroupId.value = groupId;
+              selectedLayerId.value = layerId;
+              // Mirror the multi-layer set on the timeline so each
+              // selected layer's diamonds light up immediately.
+              selectAllKeyframesForLayers(next);
+              return;
+            }
+          }
           toggleMultiLayer(groupId, layerId);
           return;
         }

@@ -216,6 +216,11 @@ export interface Project {
   duration: number; // total frames
   groups: MetaballGroup[];
   viewport: { width: number; height: number };
+  /** Canvas background fill — any CSS color string. When omitted, the
+   *  viewport falls back to a theme-derived neutral (off-white in light,
+   *  faint white wash in dark). Persists with the project blob so
+   *  exports and re-opens preserve the chosen color. */
+  bgColor?: string;
 }
 
 // ─── Interpolated state (computed per frame) ───

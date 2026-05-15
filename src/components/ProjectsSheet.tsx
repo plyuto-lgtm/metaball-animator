@@ -6,7 +6,7 @@ import {
   renameProject, deleteProject, clearAllProjects,
   type ProjectMeta,
 } from '../model/projects';
-import { UIButton } from './UI';
+import { UIButton, UIModal } from './UI';
 
 interface Props {
   onClose: () => void;
@@ -68,10 +68,42 @@ export function ProjectsSheet({ onClose }: Props) {
         class="projects-sheet"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header — tabs on the left (My projects / Showcases),
-            close button pinned to the right. The header replaces the
-            old "PROJECTS" wordmark with the navigation itself, so the
-            sheet's identity is implicit in the tab labels. */}
+        {/* Local-storage notice + close button — the close pin moves
+            here, above the tabs, so dismissing the sheet is the very
+            first control reachable. The storage caveat reads alongside
+            it as a quiet preamble. */}
+        <div class="projects-sheet-notice">
+          <span style={{
+            fontFamily: 'Inter, system-ui, sans-serif',
+            fontSize: 'var(--fs-md)',
+            lineHeight: 1.45,
+            color: 'var(--text-dim)',
+            flex: 1,
+            textWrap: 'pretty',
+          }}>
+            Saved to this browser only. Projects don't sync between devices —
+            export to keep a copy elsewhere.
+          </span>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            class="ui-btn"
+            style={{
+              width: 32, height: 32,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              alignSelf: 'flex-start',
+              flexShrink: 0,
+              border: 'none', borderRadius: 4,
+              color: 'var(--text)', cursor: 'pointer',
+            }}
+          >
+            <Xmark width={16} height={16} />
+          </button>
+        </div>
+
+        {/* Header — tabs on the left (My projects / Showcases). The
+            close button moved up to `.projects-sheet-notice` so this
+            row is now navigation-only. */}
         <div class="projects-sheet-header">
           <div class="projects-sheet-tabs" role="tablist">
             <TabButton
@@ -84,20 +116,6 @@ export function ProjectsSheet({ onClose }: Props) {
               onClick={() => setTab('showcases')}
             >Showcases</TabButton>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            class="ui-btn"
-            style={{
-              width: 24, height: 24,
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              alignSelf: 'center',
-              border: 'none', borderRadius: 4,
-              color: 'var(--text)', cursor: 'pointer',
-            }}
-          >
-            <Xmark width={16} height={16} />
-          </button>
         </div>
 
         {tab === 'showcases' ? (
@@ -130,7 +148,7 @@ export function ProjectsSheet({ onClose }: Props) {
             its own card, not a blurry stack. The hover/current bg makes
             the gap visible without needing dividers. */}
         <div style={{
-          flex: 1, overflowY: 'auto', padding: '4px',
+          flex: 1, overflowY: 'auto', padding: '4px 8px',
           minHeight: 0, display: 'flex', flexDirection: 'column', gap: '1px',
         }}>
           {list.map(meta => (
@@ -155,48 +173,72 @@ export function ProjectsSheet({ onClose }: Props) {
         </>
         )}
 
-        {/* Footer banner — quiet reminder that storage is per-browser,
-            with the "Clear data" reset action stacked underneath the
-            copy. Vertical stack reads as a single annotation block: the
-            text explains the constraint, the action below offers an
-            escape hatch. Tab-agnostic — both apply regardless of which
-            tab is open. */}
+        {/* Footer — only the destructive reset action lives here now;
+            the explanatory copy moved up to `.projects-sheet-notice`
+            above the tabs so the user reads the storage caveat first. */}
         <div class="projects-sheet-footer">
-          <span style={{
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontSize: 'var(--fs-md)',
-            lineHeight: 1.45,
-          }}>
-            Saved to this browser only. Projects don't sync between devices —
-            export to keep a copy elsewhere.
-          </span>
-          {pendingClearAll ? (
-            <div style={{ display: 'flex', gap: 4 }}>
-              <UIButton
-                size="sm"
-                variant="danger"
-                onClick={() => { clearAllProjects(); setPendingClearAll(false); }}
-              >Clear data</UIButton>
-              <UIButton
-                size="sm"
-                variant="ghost"
-                onClick={() => setPendingClearAll(false)}
-              >Cancel</UIButton>
-            </div>
-          ) : (
-            <UIButton
-              size="sm"
-              variant="danger"
-              onClick={() => setPendingClearAll(true)}
-              title="Wipe all projects and replay the tutorial"
-            >
-              <Refresh width={14} height={14} />
-              Clear data
-            </UIButton>
-          )}
+          <UIButton
+            size="sm"
+            variant="danger"
+            onClick={() => setPendingClearAll(true)}
+            title="Wipe all projects and replay the tutorial"
+            noTooltip
+            style={{ border: 'none', gap: 8 }}
+          >
+            <Refresh width={14} height={14} />
+            Clear data
+          </UIButton>
         </div>
       </div>
+      {pendingClearAll && (
+        <ClearAllConfirm
+          onCancel={() => setPendingClearAll(false)}
+          onConfirm={() => { clearAllProjects(); setPendingClearAll(false); }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Destructive-confirm modal for the "Clear data" footer action.
+ *  Wraps `UIModal` with a fixed copy block + two-action footer. Lives
+ *  above the sheet via a higher `zIndex` so the backdrop dims both the
+ *  editor *and* the sheet behind it — makes the irreversibility unmissable. */
+function ClearAllConfirm({ onCancel, onConfirm }: {
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <UIModal onClose={onCancel} width={380} padding={20} zIndex={1100}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{
+          fontFamily: "'Instrument Serif', serif",
+          fontSize: 24,
+          color: 'var(--text-bright)',
+          lineHeight: 1.2,
+          textWrap: 'balance',
+        }}>
+          Clear all projects?
+        </div>
+        <div style={{
+          // Mirrors `.onb-card-body` (see onboarding.css) so destructive
+          // confirms share the tutorial card's reading rhythm.
+          fontFamily: 'Arial, system-ui, sans-serif',
+          fontSize: '13px',
+          color: 'var(--text)',
+          lineHeight: 1.55,
+          textWrap: 'pretty',
+        }}>
+          This will permanently delete every project saved in this browser
+          and replay the welcome tour. Exports you've already downloaded
+          are unaffected. This action cannot be undone.
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          <UIButton size="md" variant="ghost" onClick={onCancel}>Cancel</UIButton>
+          <UIButton size="md" variant="danger" onClick={onConfirm}>Clear data</UIButton>
+        </div>
+      </div>
+    </UIModal>
   );
 }
 
@@ -310,7 +352,7 @@ function ProjectRow(props: RowProps) {
           <span style={{
             fontFamily: "'Instrument Serif', serif",
             fontSize: 18,
-            letterSpacing: 0,
+            letterSpacing: '0.03em',
             color,
             lineHeight: 1.2,
             marginBottom: 4,
@@ -325,6 +367,7 @@ function ProjectRow(props: RowProps) {
             color: isCurrent ? 'var(--accent)' : 'var(--text-dim)',
             opacity: isCurrent ? 0.8 : 1,
             textTransform: 'uppercase', letterSpacing: '0.5px',
+            fontVariantNumeric: 'tabular-nums',
           }}>
             {isCurrent ? 'Current · ' : ''}{relativeTime(meta.updatedAt)}
           </span>
@@ -417,7 +460,7 @@ function RowMoreMenu({
         aria-expanded={open}
         class="ui-btn"
         style={{
-          width: 24, height: 24,
+          width: 32, height: 32,
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
           border: 'none', borderRadius: 4,
           color: 'var(--text)', cursor: 'pointer',

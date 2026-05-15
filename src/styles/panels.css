@@ -153,6 +153,18 @@
   .projects-sheet    { transform: translateX(-100%); }
 }
 
+/* Top-of-sheet notice — quiet preamble above the tabs, with the close
+   button pinned to the top-right of the sheet. Same horizontal inset
+   as the header so copy lines up with the tab labels; bottom
+   border-less because the header below carries its own separator. */
+.projects-sheet-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 12px 16px 10px;
+  color: var(--text-dim);
+}
+
 .projects-sheet-header {
   display: flex; align-items: stretch; justify-content: space-between;
   padding: 0 16px;
@@ -207,10 +219,13 @@
 
 /* New-project row: button takes available width, counter sits to the
    right OUTSIDE the button so the CTA reads as a single clean action
-   and the meta-counter doesn't compete with the label. */
+   and the meta-counter doesn't compete with the label. Horizontal
+   inset matches the project-list container below (4px) so the CTA's
+   outer frame lines up with the cards — vertical padding stays generous
+   to keep the CTA visually separated from the list. */
 .projects-sheet-newrow {
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px;
+  padding: 16px 12px 10px;
 }
 
 /* Footer banner — no top border (sheet uses gap-as-separator instead),
@@ -308,8 +323,9 @@
   align-items: center;
   justify-content: center;
   background: var(--bg-scrim);
-  backdrop-filter: var(--blur-scrim);
-  -webkit-backdrop-filter: var(--blur-scrim);
+  /* No backdrop-filter blur on modal scrims — user preference.
+     The opaque scrim alone carries the "off-canvas" cue without
+     melting the underlying editor into goo. */
   opacity: 1;
   transition: opacity var(--dur-base) var(--ease-out);
 }

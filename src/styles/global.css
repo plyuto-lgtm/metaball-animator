@@ -275,6 +275,12 @@ body {
   overflow: hidden;
   cursor: default;
   user-select: none;
+  /* Crisper glyphs on macOS / iOS — DM Mono and Instrument Serif both
+     benefit at small sizes. Subpixel rendering is the browser default
+     and reads chunky on the dark theme. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 #app {
@@ -294,9 +300,9 @@ button {
 
 /* Press feedback for the shared UIButton primitive. Subtle scale on
    active so the user feels the click landed — applies everywhere the
-   `.ui-btn` class is set (toolbar, modal actions, sidebar). The 0.97
-   value is small enough to not feel cartoonish but large enough to
-   register on a 28-32px control. */
+   `.ui-btn` class is set (toolbar, modal actions, sidebar). 0.96 is
+   the canonical tactile-press value: large enough to register on
+   28-32px controls without reading as cartoonish. */
 .ui-btn {
   font-weight: 500;
   transition:
@@ -306,7 +312,7 @@ button {
 }
 
 .ui-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 input[type="range"] {
