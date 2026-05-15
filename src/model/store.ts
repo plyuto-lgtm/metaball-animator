@@ -58,6 +58,13 @@ export const selectedSegmentIdx = signal<{ idx: number; channel: Channel } | nul
  *  unrelated selection. */
 export const selectedChannel = signal<Channel | null>(null);
 
+/** True when the user has the empty canvas selected (clicked on
+ *  background, no circle/group/layer/bridge focus). Drives the
+ *  Canvas inspector card in the right sidebar so a bg-color picker can
+ *  appear next to the rest of the inspectors. Mutually-exclusive with
+ *  every other selection; the various clear-* paths reset this too. */
+export const selectedCanvas = signal(false);
+
 // Multi-selection (shift-click and box-select). Keys are compound strings
 // `layerId:channel:index` so selections span multiple layers AND can hold
 // the same index on different channels (Position vs Size).
@@ -129,8 +136,34 @@ export function clearMultiSelection(): void {
   if (selectedChannel.value !== null) selectedChannel.value = null;
 }
 
+/** Rebuild `selectedMultiKeyframes` + `selectedMultiSegments` to cover
+ *  every keyframe and inter-kf segment on the given layer ids (both
+ *  Position and Size channels). Used to keep the timeline's keyframe
+ *  selection in sync with the layer-sidebar's multi-selection, so that
+ *  picking layers in the sidebar visually selects their entire animation
+ *  on the timeline. */
+export function selectAllKeyframesForLayers(layerIds: Set<string>): void {
+  const kfs = new Set<string>();
+  const segs = new Set<string>();
+  if (layerIds.size > 0) {
+    for (const g of project.value.groups) {
+      for (const l of g.circles) {
+        if (!layerIds.has(l.id)) continue;
+        for (let i = 0; i < l.posKeyframes.length; i++) kfs.add(kfKey(l.id, 'pos', i));
+        for (let i = 0; i < l.sizeKeyframes.length; i++) kfs.add(kfKey(l.id, 'size', i));
+        for (let i = 0; i < l.posKeyframes.length - 1; i++) segs.add(segKey(l.id, 'pos', i));
+        for (let i = 0; i < l.sizeKeyframes.length - 1; i++) segs.add(segKey(l.id, 'size', i));
+      }
+    }
+  }
+  selectedMultiKeyframes.value = kfs;
+  selectedMultiSegments.value = segs;
+}
+
 /** Toggle a layer in the multi-layer set. Also updates the single-layer
- *  selection to this layer so the editor panel follows the latest click.
+ *  selection to this layer so the editor panel follows the latest click,
+ *  and resyncs the timeline's keyframe/segment selection so the track
+ *  diamonds visually match the layer-sidebar state.
  *
  *  Seeding: on the very first shift+click (multi-set empty), the
  *  currently-selected primary is added alongside the clicked layer so the
@@ -154,6 +187,7 @@ export function toggleMultiLayer(groupId: string, layerId: string): void {
   selectedMultiLayers.value = multi;
   selectedGroupId.value = groupId;
   selectedLayerId.value = layerId;
+  selectAllKeyframesForLayers(multi);
 }
 
 // ─── Bridges (per-pair connection-progress timelines) ───
@@ -419,6 +453,15 @@ export const relationPreviewCircleId = signal<string | null>(null);
 export const relationHoveredTargetId = signal<string | null>(null);
 export const showEasingCurves = signal(false);
 export const snapToPixel = signal(true);
+
+/** Snap circle positions to a coarse layout grid when on. Lets the user
+ *  drop balls into evenly-spaced "slots" so an arrangement feels tidy
+ *  without manual nudging. Coexists with `snapToPixel` — slot snap is
+ *  applied first (so positions land on grid multiples) and then `Round`
+ *  still applies via the existing pixel-snap path. */
+export const snapToSlots = signal(false);
+/** Grid step (px) used by `snapToSlots`. Tuned in Settings → Slot. */
+export const slotSize = signal(20);
 /** When on, the viewport clips metaball rendering to the project canvas
  *  rect — a "preview-export" mode so anything outside the canvas is
  *  hidden on-screen the same way it would be in the final output. */
@@ -529,7 +572,7 @@ export function createDefaultProject(): Project {
   // relation editor if you want every outer ball to bridge to A
   // directly. The original .metaball.json export format does not carry
   // relation links, so we can't auto-pick.
-  const g = createGroup('Group 1', [
+  const g = createGroup('Metaball 1', [
     { x: 400, y: 300, r: 80 },
     { x: 400, y: 300, r: 56 },
     { x: 400, y: 300, r: 56 },
@@ -740,7 +783,7 @@ export function addGroup(): void {
   // New metaball is always a fixed-size pair of circles symmetrically
   // placed around the canvas center, so additions look identical and
   // never drift offscreen regardless of what the user was last editing.
-  const g = createGroup(`Group ${idx}`, [
+  const g = createGroup(`Metaball ${idx}`, [
     { x: cx - 80, y: cy, r: 60 },
     { x: cx + 80, y: cy, r: 60 },
   ]);
@@ -839,6 +882,13 @@ export function setKeyframesAtCurrentFrameBatch(
   }
 
   const snapped = snapToPixel.value;
+  const slotted = snapToSlots.value;
+  const snapAxis = (v: number) => {
+    let out = v;
+    if (slotted) out = Math.round(out / slotSize.value) * slotSize.value;
+    if (snapped) out = Math.round(out);
+    return out;
+  };
   const p = project.value;
   const frame = currentFrame.value;
 
@@ -849,8 +899,8 @@ export function setKeyframesAtCurrentFrameBatch(
       circles: g.circles.map(l => {
         const u = updates.get(l.id);
         if (!u) return l;
-        const nx = snapped ? Math.round(u.x) : u.x;
-        const ny = snapped ? Math.round(u.y) : u.y;
+        const nx = snapAxis(u.x);
+        const ny = snapAxis(u.y);
         // Multi-drag is a position-only mutation — only the Position
         // channel gets a kf written. Size stays untouched.
         const idx = l.posKeyframes.findIndex(k => k.frame === frame);
@@ -877,7 +927,12 @@ export function setKeyframeAtCurrentFrame(
     lastSnapshotTime = now;
   }
 
-  // Snap to pixel grid if enabled
+  // Slot-snap pos before pixel-snap rounds, so the snapped coord still
+  // lands on an integer when both are on. Radius is never slot-snapped.
+  if (snapToSlots.value) {
+    if (props.x !== undefined) props.x = Math.round(props.x / slotSize.value) * slotSize.value;
+    if (props.y !== undefined) props.y = Math.round(props.y / slotSize.value) * slotSize.value;
+  }
   if (snapToPixel.value) {
     if (props.x !== undefined) props.x = Math.round(props.x);
     if (props.y !== undefined) props.y = Math.round(props.y);

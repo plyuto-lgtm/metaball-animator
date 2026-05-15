@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import type { RefObject, ComponentChildren } from 'preact';
 import {
-  project, showDebug, snapToPixel, clipToCanvas, cameraZoom, zoomCommand,
+  project, showDebug, snapToSlots, slotSize, clipToCanvas, cameraZoom, zoomCommand,
   nudgeStep, nudgeStepShift, setProjectName,
 } from '../model/store';
 import { undo, redo, canUndo, canRedo } from '../model/history';
-import { Undo, Redo, Bug, Download, Magnet, NavArrowRight, ViewGrid } from 'iconoir-react';
+import { Undo, Redo, Bug, Download, NavArrowRight, ViewGrid, FrameAltEmpty } from 'iconoir-react';
 import { UIButton, UIToggle, UISegmented } from './UI';
 import { ConnectionDropdownContent } from './ConnectionParams';
 import { themeChoice, setTheme, type ThemeChoice } from '../model/theme';
@@ -20,6 +20,63 @@ interface Props {
 export function Toolbar({ onExport }: Props) {
   const sep = <div style={{ width: '1px', height: '16px', background: 'var(--border)' }} />;
   const [showProjects, setShowProjects] = useState(false);
+  // Inline-rename mode for the toolbar's project-name span. Triggered by
+  // a direct double-click on the name OR by the File menu's "Rename…"
+  // item. Inline edit is preferred over `window.prompt` (some browsers
+  // suppress prompts dispatched from popover-close handlers) and over a
+  // dedicated rename modal (overkill for a 1-field operation).
+  const [renaming, setRenaming] = useState(false);
+  // Controlled value during edit. Decouples the input from
+  // `project.value.name` so re-renders mid-edit (triggered by side
+  // effects like the width-grow `setState`) don't reset/concatenate the
+  // text. A Preact-with-`defaultValue` quirk turned typing "Test" into
+  // "TestTest" before this refactor — controlled input is the fix.
+  const [renameValue, setRenameValue] = useState('');
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const projectNameRef = useRef<HTMLSpanElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  // Width the input is clamped to. Starts at the displayed title's
+  // current rendered width so the swap feels in-place, then grows on
+  // every keystroke up to `RENAME_MAX_WIDTH`.
+  const [renameWidth, setRenameWidth] = useState<number>(0);
+  const RENAME_MIN_WIDTH = 60;
+  const RENAME_MAX_WIDTH = 320;
+  // 12px of slop = 6px left + 6px right padding inside the input.
+  const RENAME_PAD = 12;
+
+  /** Resize the input to fit its current value, capped at the max width.
+   *  Measured via a hidden span that mirrors the input's font metrics so
+   *  the grow rate matches the actual rendered glyphs. */
+  const fitRenameWidth = (value: string) => {
+    const m = measureRef.current;
+    if (!m) return;
+    m.textContent = value || project.value.name; // never collapse to 0
+    const w = m.offsetWidth + RENAME_PAD;
+    setRenameWidth((prev) => Math.max(prev, Math.min(RENAME_MAX_WIDTH, w)));
+  };
+
+  const enterRename = () => {
+    const startW = projectNameRef.current?.offsetWidth ?? RENAME_MIN_WIDTH;
+    setRenameWidth(Math.max(RENAME_MIN_WIDTH, Math.min(RENAME_MAX_WIDTH, startW)));
+    setRenameValue(project.value.name);
+    setRenaming(true);
+  };
+
+  useEffect(() => {
+    if (!renaming) return;
+    // Defer focus by one frame so the input is mounted before we touch it.
+    const id = requestAnimationFrame(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [renaming]);
+
+  const commitRename = () => {
+    const trimmed = renameValue.trim();
+    if (trimmed && trimmed !== project.value.name) setProjectName(trimmed);
+    setRenaming(false);
+  };
 
   return (
     <>
@@ -40,25 +97,83 @@ export function Toolbar({ onExport }: Props) {
         {/* ── Identity + menus ──
             The project name is capped at 160px and middle-truncated so a
             long "My Animations Copy Copy" still reveals both ends. CSS
-            text-overflow only end-truncates, so we do it in JS. */}
+            text-overflow only end-truncates, so we do it in JS.
+            Double-click swaps to an inline editor — same affordance the
+            File menu's Rename… item triggers. */}
+        {renaming ? (
+          <input
+            key="rename-input"
+            ref={renameInputRef}
+            type="text"
+            value={renameValue}
+            onInput={(e) => {
+              const next = (e.currentTarget as HTMLInputElement).value;
+              setRenameValue(next);
+              fitRenameWidth(next);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitRename();
+              else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(false); }
+            }}
+            onBlur={commitRename}
+            style={{
+              width: `${renameWidth}px`,
+              flexShrink: 0,
+              minWidth: 0,
+              height: 24,
+              padding: '0 6px',
+              fontFamily: "'Instrument Serif', serif",
+              fontSize: 20,
+              color: 'var(--text-bright)',
+              background: 'var(--fg-a-04)',
+              border: '1px solid var(--accent)',
+              borderRadius: 4,
+              transition: 'width var(--dur-fast) var(--ease-out)',
+            }}
+          />
+        ) : (
+          <span
+            key="project-name-span"
+            ref={projectNameRef}
+            class="project-name"
+            title={project.value.name}
+            onDblClick={enterRename}
+            style={{ maxWidth: '160px', display: 'inline-block', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'text' }}
+          >
+            {middleTruncate(project.value.name, 18)}
+          </span>
+        )}
+        {/* Hidden measurement span — mirrors the input's font metrics so
+            `offsetWidth` returns the rendered text width as the user
+            types. Lives off-screen so layout never reflows around it. */}
         <span
-          class="project-name"
-          title={project.value.name}
-          style={{ maxWidth: '160px', display: 'inline-block', overflow: 'hidden', whiteSpace: 'nowrap' }}
-        >
-          {middleTruncate(project.value.name, 18)}
-        </span>
+          ref={measureRef}
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            visibility: 'hidden',
+            pointerEvents: 'none',
+            whiteSpace: 'pre',
+            fontFamily: "'Instrument Serif', serif",
+            fontSize: 20,
+            left: 0,
+            top: 0,
+          }}
+        />
         <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginLeft: '6px' }}>
           <AboutMenu />
-          <FileMenu onExportModal={onExport} />
+          <FileMenu onExportModal={onExport} onStartRename={enterRename} />
           <SettingsMenu />
         </div>
 
         <div class="spacer" />
 
-        {/* ── Dev toggles (not part of the three menus — kept standalone) ── */}
-        <UIButton icon active={snapToPixel.value} onClick={() => { snapToPixel.value = !snapToPixel.value; }} title="Snap to pixel">
-          <Magnet width={16} height={16} />
+        {/* ── Dev toggles — snap-to-pixel is now an unconditional on
+            (default in `model/store.ts`); no UI toggle.
+            "Snap to slots" snaps circle positions to a 20px grid so
+            arrangements feel evenly spaced without manual nudging. */}
+        <UIButton icon active={snapToSlots.value} onClick={() => { snapToSlots.value = !snapToSlots.value; }} title="Snap to slots">
+          <FrameAltEmpty width={16} height={16} />
         </UIButton>
         <UIButton icon active={showDebug.value} onClick={() => { showDebug.value = !showDebug.value; }} title="Debug">
           <Bug width={16} height={16} />
@@ -225,14 +340,16 @@ function InlineLink({ href, children }: { href: string; children: ComponentChild
 
 // ─── File Menu ──────────────────────────────────────────────────────
 
-function FileMenu(_: { onExportModal: () => void }) {
+function FileMenu({ onStartRename }: { onExportModal: () => void; onStartRename: () => void }) {
   const { open, setOpen, ref } = useDropdown();
   const vp = project.value.viewport;
 
   const doRename = () => {
-    const next = window.prompt('Rename project', project.value.name);
-    if (next != null) setProjectName(next);
+    // Hand off to the toolbar's inline editor — no `window.prompt`
+    // (suppressed when triggered from a popover-close handler in some
+    // browsers) and no rename modal.
     setOpen(false);
+    onStartRename();
   };
 
   const updateW = (v: number) => {
@@ -348,6 +465,26 @@ function SettingsMenu() {
           >
             <NudgeControls />
           </SubmenuItem>
+
+          {/* Inline single-row Slot size control. One number — no need
+              for a submenu; an inline row keeps the value reachable in
+              one hover, and reads as a sibling of the toolbar's "Snap
+              to slots" toggle that consumes this value. */}
+          <div style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ flex: 1, fontSize: 'var(--fs-md)', color: 'var(--text)' }}>Slot</span>
+            <input
+              type="number"
+              value={slotSize.value}
+              min={1}
+              max={400}
+              style={{ width: '44px' }}
+              onChange={(e) => {
+                const v = parseInt((e.target as HTMLInputElement).value, 10);
+                if (!isNaN(v)) slotSize.value = Math.max(1, Math.min(400, v));
+              }}
+            />
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>px</span>
+          </div>
 
           <div class="dropdown-sep" />
 

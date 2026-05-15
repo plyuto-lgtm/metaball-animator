@@ -34,10 +34,10 @@ export function interpolatePosition(kfs: PositionKeyframe[], frame: number): { x
 /** Sample the size channel — returns the radius at `frame`. */
 export function interpolateSize(kfs: SizeKeyframe[], frame: number): { r: number } {
   if (kfs.length === 0) return { r: DEFAULT_R };
-  if (kfs.length === 1) return { r: Math.max(1, kfs[0].radius) };
-  if (frame <= kfs[0].frame) return { r: Math.max(1, kfs[0].radius) };
+  if (kfs.length === 1) return { r: Math.max(0,kfs[0].radius) };
+  if (frame <= kfs[0].frame) return { r: Math.max(0,kfs[0].radius) };
   const last = kfs[kfs.length - 1];
-  if (frame >= last.frame) return { r: Math.max(1, last.radius) };
+  if (frame >= last.frame) return { r: Math.max(0,last.radius) };
 
   let prevIdx = 0;
   for (let i = 0; i < kfs.length - 1; i++) {
@@ -46,9 +46,9 @@ export function interpolateSize(kfs: SizeKeyframe[], frame: number): { r: number
   const prev = kfs[prevIdx];
   const next = kfs[prevIdx + 1];
   const dur = next.frame - prev.frame;
-  if (dur === 0) return { r: Math.max(1, next.radius) };
+  if (dur === 0) return { r: Math.max(0,next.radius) };
   const t = evaluateEasing(prev.easing, (frame - prev.frame) / dur);
-  return { r: Math.max(1, lerp(prev.radius, next.radius, t)) };
+  return { r: Math.max(0,lerp(prev.radius, next.radius, t)) };
 }
 
 /** Compose a full CircleState from the layer's two channel timelines. */

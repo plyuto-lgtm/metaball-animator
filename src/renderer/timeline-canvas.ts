@@ -152,7 +152,22 @@ export class TimelineCanvasRenderer {
     wallLeft: number; wallRight: number;
     pairKey?: string;
   } | null = null;
+  /** Box-select rectangle.
+   *  - `startX` / `startY` are stored as CONTENT coords (i.e. relative to
+   *    the scrolled row-area origin) so the rectangle stays anchored to
+   *    the row the user originally clicked on, even when auto-scroll
+   *    drags the viewport.
+   *  - `currentX` / `currentY` track the live pointer in screen coords;
+   *    converted on read by adding `scrollY` to currentY where needed.
+   *  Drawing and hit-testing both project the content-anchor back to
+   *  screen with `startY - this.scrollY`. */
   private boxSelect: { startX: number; startY: number; currentX: number; currentY: number; additive: boolean } | null = null;
+  /** Direction + raf handle for box-select auto-scroll. Set to -1/+1 when
+   *  the cursor enters the top/bottom edge zone during box-select, 0 when
+   *  it leaves. A raf loop reads this and nudges `scrollY` each frame so
+   *  the box can extend past the visible track viewport. */
+  private autoScrollDir: -1 | 0 | 1 = 0;
+  private autoScrollRaf = 0;
   /** Multi-drag state. `targets` is a map layerId → list of {kfIdx, origFrame}
    *  capturing the original frame of every keyframe that should move together.
    *  Adjacent-segment shared endpoints are deduped via the Set-building step. */
@@ -261,6 +276,7 @@ export class TimelineCanvasRenderer {
 
   destroy(): void {
     cancelAnimationFrame(this.rafId);
+    this.stopBoxAutoScroll();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
@@ -422,7 +438,7 @@ export class TimelineCanvasRenderer {
       }
       // Empty area → rubber-band box (additive — keep existing selection)
       this.mode = 'box-select';
-      this.boxSelect = { startX: x, startY: y, currentX: x, currentY: y, additive: true };
+      this.boxSelect = { startX: x, startY: y + this.scrollY, currentX: x, currentY: y, additive: true };
       this.canvas.setPointerCapture(e.pointerId);
       return;
     }
@@ -605,7 +621,7 @@ export class TimelineCanvasRenderer {
     // Empty area → pending: click-to-scrub OR drag-to-box-select.
     // We decide on first meaningful pointer movement in onPointerMove.
     this.mode = 'pending-empty';
-    this.boxSelect = { startX: x, startY: y, currentX: x, currentY: y, additive: false };
+    this.boxSelect = { startX: x, startY: y + this.scrollY, currentX: x, currentY: y, additive: false };
     this.canvas.setPointerCapture(e.pointerId);
   };
 
@@ -743,7 +759,9 @@ export class TimelineCanvasRenderer {
   private onPointerMove = (e: PointerEvent): void => {
     if (this.mode === 'pending-empty' && this.boxSelect) {
       const dx = Math.abs(e.offsetX - this.boxSelect.startX);
-      const dy = Math.abs(e.offsetY - this.boxSelect.startY);
+      // startY is stored in CONTENT coords — convert back to screen for
+      // the drag-threshold compare.
+      const dy = Math.abs(e.offsetY - (this.boxSelect.startY - this.scrollY));
       if (dx > 4 || dy > 4) {
         // Promote to a fresh (non-additive) box-select.
         this.mode = 'box-select';
@@ -763,8 +781,48 @@ export class TimelineCanvasRenderer {
     } else if (this.mode === 'box-select' && this.boxSelect) {
       this.boxSelect.currentX = e.offsetX;
       this.boxSelect.currentY = e.offsetY;
+      this.updateBoxAutoScroll(e.offsetY);
     }
   };
+
+  /** While dragging the box-select rectangle, nudge `scrollY` if the
+   *  cursor is within `EDGE` pixels of the track viewport's top or
+   *  bottom. Keeps the rectangle anchored to its `startY` (screen coord)
+   *  so scrolling effectively grows the selection to off-screen rows —
+   *  matches the convention every list/table app uses. */
+  private updateBoxAutoScroll(y: number): void {
+    const EDGE = 30;
+    const top = RULER_HEIGHT;
+    const bottom = this.height;
+    let dir: -1 | 0 | 1 = 0;
+    if (y < top + EDGE) dir = -1;
+    else if (y > bottom - EDGE) dir = 1;
+    this.autoScrollDir = dir;
+    if (dir !== 0 && !this.autoScrollRaf) {
+      const tick = () => {
+        if (this.autoScrollDir === 0 || this.mode !== 'box-select' || !this.boxSelect) {
+          this.autoScrollRaf = 0;
+          return;
+        }
+        const SPEED = 8; // px/frame — gentle enough to aim, fast enough to traverse a long list
+        const next = this.clampScrollY(this.scrollY + this.autoScrollDir * SPEED);
+        if (next !== this.scrollY) {
+          this.scrollY = next;
+          this.onScrollYChange?.(next);
+        }
+        this.autoScrollRaf = requestAnimationFrame(tick);
+      };
+      this.autoScrollRaf = requestAnimationFrame(tick);
+    }
+  }
+
+  private stopBoxAutoScroll(): void {
+    this.autoScrollDir = 0;
+    if (this.autoScrollRaf) {
+      cancelAnimationFrame(this.autoScrollRaf);
+      this.autoScrollRaf = 0;
+    }
+  }
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.mode === 'pending-empty') {
@@ -785,6 +843,7 @@ export class TimelineCanvasRenderer {
     } else if (this.mode === 'box-select') {
       this.finalizeBoxSelect();
     }
+    this.stopBoxAutoScroll();
     this.mode = 'idle';
     this.dragKf = null;
     this.dragSeg = null;
@@ -1311,8 +1370,12 @@ export class TimelineCanvasRenderer {
 
     const left = Math.min(box.startX, box.currentX);
     const right = Math.max(box.startX, box.currentX);
-    const top = Math.min(box.startY, box.currentY);
-    const bottom = Math.max(box.startY, box.currentY);
+    // Project the content-anchored startY back to current screen coords
+    // so the rectangle's vertical bounds match what the user sees on
+    // screen at the moment of release.
+    const screenStartY = box.startY - this.scrollY;
+    const top = Math.min(screenStartY, box.currentY);
+    const bottom = Math.max(screenStartY, box.currentY);
 
     // Shift+click with no real drag is ambiguous — fall through to do nothing
     // so we don't accidentally over-select when the user meant to miss.
@@ -2324,10 +2387,18 @@ export class TimelineCanvasRenderer {
     // ─── Box select overlay ───
     if (this.boxSelect) {
       const { startX, startY, currentX, currentY } = this.boxSelect;
+      // Project content-anchored startY back to screen so the anchor
+      // glides with auto-scroll instead of "floating" against the
+      // viewport.
+      const screenStartY = startY - this.scrollY;
+      const rawTop = Math.min(screenStartY, currentY);
+      const rawBottom = Math.max(screenStartY, currentY);
+      // Clip the rectangle to the track viewport so the rubber-band
+      // never paints over the ruler (which has its own scrub semantics).
+      const by = Math.max(RULER_HEIGHT, rawTop);
       const bx = Math.min(startX, currentX);
-      const by = Math.min(startY, currentY);
       const bw = Math.abs(currentX - startX);
-      const bh = Math.abs(currentY - startY);
+      const bh = Math.max(0, rawBottom - by);
       ctx.fillStyle = accent(0.08);
       ctx.fillRect(bx, by, bw, bh);
       ctx.strokeStyle = accent(0.5);

@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'preact/hooks';
-import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers, selectedMultiKeyframes, selectedMultiSegments, selectedBridge } from '../model/store';
+import { project, selectedGroupId, selectedLayerId, selectedSegmentIdx, effectiveMultiLayers, selectedMultiKeyframes, selectedMultiSegments, selectedBridge, selectedCanvas } from '../model/store';
 import { KeyframeEditor, AlignmentButtons, RelationEditor, MultiSegmentEditor, BridgeEditor } from './KeyframeEditor';
+import { UIColorPicker } from './UI';
 
 type Corner = 'rb' | 'rt' | 'lb' | 'lt';
 
@@ -27,7 +28,8 @@ export function RightSidebar() {
     !selectedGroupId.value
     && effectiveMultiLayers.value.size < 2
     && selectedMultiSegments.value.size < 2
-    && !selectedBridge.value;
+    && !selectedBridge.value
+    && !selectedCanvas.value;
 
   const onPointerDown = useCallback((e: PointerEvent) => {
     const panel = panelRef.current;
@@ -174,6 +176,80 @@ export function RightSidebar() {
         <div class="floating-panel">
           <BridgeEditor />
         </div>
+      )}
+      {selectedCanvas.value
+        && !selectedGroupId.value
+        && effectiveMultiLayers.value.size < 2
+        && selectedMultiSegments.value.size < 2
+        && !selectedBridge.value && (
+        <div class="floating-panel">
+          <CanvasInspector />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Inspector card shown when the user clicks the empty canvas. Carries
+ *  the project's canvas-fill color picker and a quick W×H readout —
+ *  same level as the per-layer / per-bridge inspectors, scoped to the
+ *  canvas as a "global" object. */
+function CanvasInspector() {
+  const bgColor = project.value.bgColor ?? '';
+  const vp = project.value.viewport;
+
+  const setBg = (color: string) => {
+    project.value = { ...project.value, bgColor: color };
+  };
+
+  const resetBg = () => {
+    const next = { ...project.value };
+    delete next.bgColor;
+    project.value = next;
+  };
+
+  return (
+    <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{
+        fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
+        textTransform: 'uppercase', letterSpacing: '0.8px',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      }}>
+        <span>Canvas</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-dim)' }}>
+          {vp.width}×{vp.height}
+        </span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{
+          flexBasis: '30%', flexShrink: 0,
+          fontSize: 'var(--fs-xs)', color: 'var(--text-dim)',
+          textTransform: 'uppercase', letterSpacing: '0.8px',
+        }}>Background</span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <UIColorPicker
+            color={bgColor || '#FAFAFA'}
+            onChange={(c: string) => setBg(c)}
+          />
+        </div>
+      </div>
+      {bgColor && (
+        <button
+          class="ui-btn"
+          onClick={resetBg}
+          style={{
+            alignSelf: 'flex-start',
+            height: 22, padding: '0 8px',
+            border: '1px solid var(--border)',
+            borderRadius: 4,
+            background: 'transparent',
+            color: 'var(--text-dim)',
+            fontFamily: 'var(--font-mono)',
+            fontSize: 'var(--fs-xs)',
+            textTransform: 'uppercase', letterSpacing: '0.5px',
+            cursor: 'pointer',
+          }}
+        >Reset</button>
       )}
     </div>
   );

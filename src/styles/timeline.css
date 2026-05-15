@@ -513,15 +513,14 @@
   background-color: var(--accent-dim);
 }
 
-/* Multi-select marker (shift-clicked layers). Same orange stripe as the
-   primary selection, but no text-color change so the "last clicked"
-   (primary) layer still reads as the editor's focus. Combines naturally
-   with .selected (thicker stripe reads as "primary among the group"). */
+/* Multi-select marker (shift-clicked layers). Carries the same chrome
+   as a sibling row of the primary selection — accent-faint bg + inset
+   stripe + accent text — so a range-select reads as obviously selected
+   rather than just "ghosted". The primary stripe still wins because the
+   `.primary` variant sets `--accent-dim` (darker) on top. */
 .layer-item.multi-selected {
   box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.layer-item.multi-selected:not(.selected) {
+  background-color: var(--accent-faint);
   color: var(--accent);
 }
 
