@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { SettingsModal } from '../../components/SettingsModal';
 
 const meta: Meta<typeof SettingsModal> = {
-  title: 'Modals/SettingsModal',
+  title: 'Design System/Organisms/SettingsModal',
   component: SettingsModal,
   parameters: {
     layout: 'fullscreen',

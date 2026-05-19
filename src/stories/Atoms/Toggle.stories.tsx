@@ -3,8 +3,9 @@ import { useState } from 'preact/hooks';
 import { UIToggle } from '../../components/UI';
 
 const meta: Meta<typeof UIToggle> = {
-  title: 'Primitives/Toggle',
+  title: 'Design System/Atoms/Toggle',
   component: UIToggle,
+  tags: ['autodocs'],
   parameters: {
     docs: {
       description: {
@@ -13,25 +14,60 @@ const meta: Meta<typeof UIToggle> = {
       },
     },
   },
+  args: { checked: true, onChange: () => {} },
 };
 export default meta;
 
 type Story = StoryObj<typeof UIToggle>;
 
-export const Interactive: Story = {
+/** Interactive playground. */
+export const Default: Story = {
   render: () => {
     const [on, setOn] = useState(true);
     return <UIToggle checked={on} onChange={setOn} />;
   },
 };
 
-export const InRow: Story = {
-  parameters: { docs: { description: { story: 'Reads as the trailing affordance in a dropdown row.' } } },
+/** Two sizes — sm for dense dropdown rows, md for body-sized labels. */
+export const Sizes: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ display: 'flex', gap: 'var(--sp-8)', alignItems: 'center' }}>
+      <UIToggle size="sm" checked={true} onChange={() => {}} />
+      <UIToggle size="md" checked={true} onChange={() => {}} />
+    </div>
+  ),
+};
+
+/** Off / on / disabled — every state side by side. */
+export const States: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+      <UIToggle checked={false} onChange={() => {}} />
+      <UIToggle checked={true} onChange={() => {}} />
+      <UIToggle checked={true} disabled onChange={() => {}} />
+    </div>
+  ),
+};
+
+/** Where the toggle actually lives — as the trailing affordance in a
+ *  settings dropdown row. */
+export const InContext: Story = {
+  parameters: { controls: { disable: true } },
   render: () => {
     const [snap, setSnap] = useState(true);
     const [debug, setDebug] = useState(false);
     return (
-      <div style={{ width: 240, background: 'var(--bg-panel)', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
+      <div
+        style={{
+          width: 240,
+          background: 'var(--bg-panel)',
+          border: '1px solid var(--border)',
+          borderRadius: 6,
+          overflow: 'hidden',
+        }}
+      >
         {[
           { label: 'Snap to pixel', on: snap, set: setSnap },
           { label: 'Show debug overlay', on: debug, set: setDebug },
@@ -56,8 +92,4 @@ export const InRow: Story = {
       </div>
     );
   },
-};
-
-export const Disabled: Story = {
-  render: () => <UIToggle checked={true} disabled onChange={() => {}} />,
 };

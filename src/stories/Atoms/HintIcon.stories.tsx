@@ -2,10 +2,9 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { HintIcon } from '../../components/UI';
 
 const meta: Meta<typeof HintIcon> = {
-  title: 'Primitives/HintIcon',
+  title: 'Design System/Atoms/HintIcon',
   component: HintIcon,
   parameters: {
-    layout: 'centered',
     docs: {
       description: {
         component:

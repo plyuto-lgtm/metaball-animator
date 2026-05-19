@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { ShortcutsModal } from '../../components/ShortcutsModal';
 
 const meta: Meta<typeof ShortcutsModal> = {
-  title: 'Modals/ShortcutsModal',
+  title: 'Design System/Organisms/ShortcutsModal',
   component: ShortcutsModal,
   parameters: {
     layout: 'fullscreen',

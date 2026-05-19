@@ -3,10 +3,9 @@ import { useState } from 'preact/hooks';
 import { UIColorPicker } from '../../components/UI';
 
 const meta: Meta<typeof UIColorPicker> = {
-  title: 'Primitives/ColorPicker',
+  title: 'Design System/Atoms/ColorPicker',
   component: UIColorPicker,
   parameters: {
-    layout: 'centered',
     docs: {
       description: {
         component:

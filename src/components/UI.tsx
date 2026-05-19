@@ -176,7 +176,21 @@ export function btnIconSize(size: ButtonSize = 'md'): number {
 
 // ─── UIInput ───
 
-export function UIInput({ label, value, onChange, type = 'number', min, max, step = 1, shiftStep = 10, style, placeholder, inline }: {
+/** Size ladder for inputs — mirrors button sizing minus 4px so an input
+ *  next to a button reads as the same row. Consume via `size` prop. */
+export type InputSize = 'sm' | 'md' | 'lg';
+const inputHeights: Record<InputSize, string> = {
+  sm: 'var(--input-sm)',
+  md: 'var(--input-md)',
+  lg: 'var(--input-lg)',
+};
+const inputPaddings: Record<InputSize, string> = {
+  sm: '0 4px',
+  md: '0 6px',
+  lg: '0 8px',
+};
+
+export function UIInput({ label, value, onChange, type = 'number', min, max, step = 1, shiftStep = 10, size = 'md', style, placeholder, inline }: {
   label?: string;
   value: number | string;
   onChange: (v: any) => void;
@@ -185,6 +199,9 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
   max?: number;
   step?: number;
   shiftStep?: number;
+  /** Field height ladder. `sm` for dropdown rows, `md` (default) for
+   *  panels, `lg` for prominent modal fields. */
+  size?: InputSize;
   style?: Record<string, any>;
   placeholder?: string;
   inline?: boolean;
@@ -192,7 +209,7 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
   const rounded = type === 'number' ? Math.round(Number(value) * 100) / 100 : value;
 
   return (
-    <div style={{ display: 'flex', flexDirection: inline ? 'row' : 'column', alignItems: inline ? 'center' : undefined, gap: inline ? '6px' : '3px', flex: 1 }}>
+    <div style={{ display: 'flex', flexDirection: inline ? 'row' : 'column', alignItems: inline ? 'center' : undefined, gap: inline ? 'var(--sp-3)' : 'var(--sp-2)', flex: 1 }}>
       {label && (
         <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px', flexShrink: 0 }}>
           {label}
@@ -205,7 +222,7 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
         max={max}
         step={step}
         placeholder={placeholder}
-        style={{ width: '100%', height: '24px', ...style }}
+        style={{ width: '100%', height: inputHeights[size], padding: inputPaddings[size], ...style }}
         onChange={(e) => {
           const raw = (e.target as HTMLInputElement).value;
           if (type === 'number') {
@@ -237,15 +254,22 @@ export function UIInput({ label, value, onChange, type = 'number', min, max, ste
  *  right side of a row (e.g. dropdown items) as a compact alternative to
  *  "On / Off" text. Width/height are fixed so every row it lands in reads
  *  the same — no jitter when the value flips. */
-export function UIToggle({ checked, onChange, disabled }: {
+export type ToggleSize = 'sm' | 'md';
+const toggleDims: Record<ToggleSize, { w: number; h: number; pad: number }> = {
+  sm: { w: 20, h: 12, pad: 2 },
+  md: { w: 26, h: 16, pad: 2 },
+};
+
+export function UIToggle({ checked, onChange, disabled, size = 'md' }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  /** `sm` fits inside dense dropdown rows, `md` (default) sits next to
+   *  body-sized labels. */
+  size?: ToggleSize;
 }) {
-  const W = 26;
-  const H = 16;
-  const PAD = 2;
-  const knob = H - PAD * 2; // 12
+  const { w: W, h: H, pad: PAD } = toggleDims[size];
+  const knob = H - PAD * 2;
   return (
     <button
       type="button"

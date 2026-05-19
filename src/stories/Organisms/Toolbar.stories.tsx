@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { Toolbar } from '../../components/Toolbar';
 
 const meta: Meta<typeof Toolbar> = {
-  title: 'Panels/Toolbar',
+  title: 'Design System/Organisms/Toolbar',
   component: Toolbar,
   parameters: {
     layout: 'fullscreen',

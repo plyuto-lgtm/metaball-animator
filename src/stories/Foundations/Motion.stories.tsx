@@ -84,7 +84,7 @@ function Motion() {
 }
 
 const meta: Meta = {
-  title: 'Foundations/Motion',
+  title: 'Design System/Foundations/Motion',
   parameters: { layout: 'fullscreen' },
   render: () => <Motion />,
 };

@@ -52,7 +52,7 @@ function Section({ title, body }: { title: string; body: string }) {
 }
 
 const meta: Meta = {
-  title: 'Foundations/Overview',
+  title: 'Design System/Foundations/Overview',
   parameters: { layout: 'fullscreen' },
   render: () => <Overview />,
 };

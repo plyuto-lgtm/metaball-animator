@@ -46,7 +46,7 @@ function Shadows() {
 }
 
 const meta: Meta = {
-  title: 'Foundations/Shadow',
+  title: 'Design System/Foundations/Shadow',
   parameters: { layout: 'fullscreen' },
   render: () => <Shadows />,
 };

@@ -73,7 +73,7 @@ function Spacing() {
 }
 
 const meta: Meta = {
-  title: 'Foundations/Spacing',
+  title: 'Design System/Foundations/Spacing',
   parameters: { layout: 'fullscreen' },
   render: () => <Spacing />,
 };

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { LayerList } from '../../components/LayerList';
 
 const meta: Meta<typeof LayerList> = {
-  title: 'Panels/LayerList',
+  title: 'Design System/Organisms/LayerList',
   component: LayerList,
   parameters: {
     layout: 'fullscreen',

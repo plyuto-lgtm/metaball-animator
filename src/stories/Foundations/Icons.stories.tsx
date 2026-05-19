@@ -57,7 +57,7 @@ function Icons() {
 }
 
 const meta: Meta = {
-  title: 'Foundations/Icons',
+  title: 'Design System/Foundations/Icons',
   parameters: { layout: 'fullscreen' },
   render: () => <Icons />,
 };

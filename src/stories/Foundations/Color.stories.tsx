@@ -100,7 +100,7 @@ function Palette() {
 }
 
 const meta: Meta = {
-  title: 'Foundations/Color',
+  title: 'Design System/Foundations/Color',
   parameters: { layout: 'fullscreen' },
   render: () => <Palette />,
 };

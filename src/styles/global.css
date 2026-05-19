@@ -70,6 +70,63 @@
   --btn-md: 28px;
   --btn-lg: 32px;
 
+  /* Input sizing — matches the button ladder minus 4px so an input
+     sitting next to a button reads as the same row. */
+  --input-sm: 20px;
+  --input-md: 24px;
+  --input-lg: 28px;
+
+  /* Toggle sizing — two presets only; the small one fits in dense
+     dropdown rows, the medium fits next to body labels. */
+  --toggle-sm-w: 20px;
+  --toggle-sm-h: 12px;
+  --toggle-md-w: 26px;
+  --toggle-md-h: 16px;
+
+  /* Spacing — 2px-stepped scale up to 16px, then 8px-stepped.
+     `--sp-N` ≈ N×2px so `sp-4` is 8px, `sp-6` is 12px, etc.
+     Stick to this scale instead of literal pixel values. */
+  --sp-0: 0;
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-6: 12px;
+  --sp-8: 16px;
+  --sp-12: 24px;
+  --sp-16: 32px;
+  --sp-20: 40px;
+  --sp-24: 48px;
+  --sp-32: 64px;
+
+  /* Radius — four steps. xs is for chips inside chips, md is the
+     default for buttons / cards, lg is for modal-class surfaces. */
+  --rad-xs: 2px;
+  --rad-sm: 4px;
+  --rad-md: 6px;
+  --rad-lg: 8px;
+  --rad-pill: 999px;
+
+  /* Icon sizing — consume via `width=` / `height=` on Iconoir
+     components. Pinning a scale here keeps mixed-icon rows
+     pixel-aligned. */
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 18px;
+  --icon-xl: 24px;
+
+  /* Z-index layering — gaps of 100 leave room to insert a layer
+     without re-renumbering. Anything that floats above content goes
+     through one of these. */
+  --z-base: 0;
+  --z-elevated: 10;
+  --z-sticky: 100;
+  --z-popover: 1000;
+  --z-tooltip: 1100;
+  --z-modal: 2000;
+  --z-toast: 3000;
+
   /* Danger color */
   --danger: #e05555;
   --danger-dim: rgba(224,85,85,0.08);

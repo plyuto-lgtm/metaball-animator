@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { PlaybackControls } from '../../components/PlaybackControls';
 
 const meta: Meta<typeof PlaybackControls> = {
-  title: 'Panels/PlaybackControls',
+  title: 'Design System/Organisms/PlaybackControls',
   component: PlaybackControls,
   parameters: {
     layout: 'fullscreen',
