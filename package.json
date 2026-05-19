@@ -6,6 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
@@ -24,6 +26,8 @@
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.5",
+    "@storybook/addon-themes": "^10.4.0",
+    "@storybook/preact-vite": "^10.4.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/preact": "^3.2.4",
     "@typescript-eslint/eslint-plugin": "^8.59.2",
@@ -32,6 +36,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-unused-imports": "^4.4.1",
     "jsdom": "^28.1.0",
+    "storybook": "^10.4.0",
     "typescript": "^6.0.2",
     "vite": "^8.0.8",
     "vitest": "^4.1.5"

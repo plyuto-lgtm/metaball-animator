@@ -93,4 +93,14 @@ export default [
       'no-var': 'error',
     },
   },
+  {
+    // Storybook story files legitimately call hooks inside `render`
+    // closures — each story re-mounts as its own subtree so the
+    // identity-stability premise behind rules-of-hooks doesn't apply.
+    // This matches Storybook's own examples and the CSF3 pattern.
+    files: ['src/stories/**/*.{ts,tsx}'],
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
+    },
+  },
 ];
