@@ -1,11 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&display=swap');
 
-:root {
-  /* ── Dark theme (default) ── */
-  --bg: #121214;
-  --bg-panel: #18181b;
-  --bg-panel-glass: rgba(24, 24, 27, 0.75);
-  --bg-track: #151517;
+:root,
+[data-theme="dark"] {
+  /* ── Dark theme (default) ──
+     Doubled-up selector so a subtree can force dark mode even when an
+     ancestor has flipped to light — used by the side-by-side palette
+     comparison in Storybook. */
+  /* Pure neutral greys — no blue or warm tint. Keeps the focus on the
+     accent + the canvas content. */
+  --bg: #121212;
+  --bg-panel: #1a1a1a;
+  --bg-panel-glass: rgba(26, 26, 26, 0.75);
+  --bg-track: #161616;
   --border: rgba(255,255,255,0.06);
   --border-strong: rgba(255,255,255,0.12);
   /* Hairline outline for floating surfaces (dropdowns, popovers, modal
@@ -24,9 +30,9 @@
   --accent-faint: rgba(255,107,53,0.06);
   --handle: #4ecdc4;
   --point: #ffe66d;
-  --text: #a09a90;
-  --text-dim: #5a5650;
-  --text-bright: #d4cfc6;
+  --text: #a0a0a0;
+  --text-dim: #5a5a5a;
+  --text-bright: #d4d4d4;
 
   /* Foreground-alpha overlay tokens (used for hovers, track fills, faint strokes).
      They flip polarity in light mode so the same CSS works on both themes. */
@@ -106,6 +112,55 @@
   --btn-md: 28px;
   --btn-lg: 32px;
 
+  /* Input sizing — matches the button ladder minus 4px so an input
+     sitting next to a button reads as the same row. */
+  --input-sm: 20px;
+  --input-md: 24px;
+  --input-lg: 28px;
+
+  /* Toggle sizing — two presets only; the small one fits in dense
+     dropdown rows, the medium fits next to body labels. */
+  --toggle-sm-w: 20px;
+  --toggle-sm-h: 12px;
+  --toggle-md-w: 26px;
+  --toggle-md-h: 16px;
+
+  /* Spacing — 2px-stepped scale up to 16px, then 8px-stepped.
+     `--sp-N` ≈ N×2px so `sp-4` is 8px, `sp-6` is 12px, etc.
+     Stick to this scale instead of literal pixel values. */
+  --sp-0: 0;
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-6: 12px;
+  --sp-8: 16px;
+  --sp-12: 24px;
+  --sp-16: 32px;
+  --sp-20: 40px;
+  --sp-24: 48px;
+  --sp-32: 64px;
+
+  /* Icon sizing — consume via `width=` / `height=` on Iconoir
+     components. Pinning a scale here keeps mixed-icon rows
+     pixel-aligned. */
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 18px;
+  --icon-xl: 24px;
+
+  /* Z-index layering — gaps of 100 leave room to insert a layer
+     without re-renumbering. Anything that floats above content goes
+     through one of these. */
+  --z-base: 0;
+  --z-elevated: 10;
+  --z-sticky: 100;
+  --z-popover: 1000;
+  --z-tooltip: 1100;
+  --z-modal: 2000;
+  --z-toast: 3000;
+
   /* Danger color */
   --danger: #e05555;
   --danger-dim: rgba(224,85,85,0.08);
@@ -160,10 +215,10 @@
 
 /* ── Light theme ── */
 [data-theme="light"] {
-  --bg: #FBFAF7;
+  --bg: #fafafa;
   --bg-panel: #ffffff;
   --bg-panel-glass: rgba(255, 255, 255, 0.82);
-  --bg-track: #ecebe6;
+  --bg-track: #ececec;
   --border: rgba(0,0,0,0.08);
   --border-strong: rgba(0,0,0,0.15);
   --outline-panel: rgba(0,0,0,0.10);
@@ -174,8 +229,8 @@
   --accent-faint: rgba(255,107,53,0.08);
   --handle: #139f97;
   --point: #c9951a;
-  --text: #4a4640;
-  --text-dim: #9a968e;
+  --text: #4a4a4a;
+  --text-dim: #9a9a9a;
   --text-bright: #141414;
 
   --fg-a-02: rgba(0,0,0,0.025);
