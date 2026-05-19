@@ -1,0 +1,103 @@
+/* Storybook-only adjustments. The app sets html/body to 100vh + hidden
+   overflow which fights the Storybook canvas. Free it back up so stories
+   that overflow the viewport scroll naturally. */
+html,
+body {
+  height: auto !important;
+  overflow: visible !important;
+  background: var(--bg) !important;
+  margin: 0 !important;
+}
+
+/* Edge-to-edge canvas — the per-story ThemeSwitcher owns its own
+   background + padding (so the data-theme scope reaches the corners),
+   so the outer Storybook canvas drops its margins. */
+.sb-show-main,
+.sb-show-main.sb-main-padded,
+.sb-show-main.sb-main-fullscreen,
+.sb-show-main.sb-main-centered {
+  background: var(--bg) !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+}
+
+/* Section header used across docs stories. */
+.sb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sb-eyebrow {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.sb-title {
+  font-family: 'Instrument Serif', serif;
+  font-size: 28px;
+  color: var(--text-bright);
+  line-height: 1.1;
+  font-weight: 400;
+}
+
+.sb-text {
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  max-width: 60ch;
+}
+
+.sb-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.sb-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px;
+  color: var(--text);
+}
+
+.sb-mono {
+  font-family: 'DM Mono', monospace;
+  font-size: var(--fs-md);
+}
+
+/* Color swatch */
+.sb-swatch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.sb-swatch__chip {
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  flex: none;
+}
+.sb-swatch__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sb-swatch__name {
+  font-size: var(--fs-md);
+  color: var(--text-bright);
+}
+.sb-swatch__value {
+  font-family: 'DM Mono', monospace;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
