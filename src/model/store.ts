@@ -791,6 +791,17 @@ export function addGroup(): void {
   selectedGroupId.value = g.id;
 }
 
+/** Insert a fully built group (e.g. from the Glyph Grid) as one undo step.
+ *  Extends the timeline when the group's keyframes run past its end. */
+export function insertGroup(group: MetaballGroup, lastFrame = 0): void {
+  pushSnapshot();
+  const p = project.value;
+  const duration = Math.max(p.duration, lastFrame + 1);
+  project.value = { ...p, duration, groups: [...p.groups, group] };
+  selectedGroupId.value = group.id;
+  selectedLayerId.value = null;
+}
+
 export function removeGroup(groupId: string): void {
   pushSnapshot();
   const p = project.value;

@@ -479,3 +479,52 @@
 .resize-handle-h:active {
   background: var(--accent-dim);
 }
+
+/* ─── Glyph Grid modal ─── */
+
+.glyph-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  gap: var(--sp-8);
+  margin-top: var(--sp-6);
+  min-height: 0;
+}
+.glyph-grid__stage { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.glyph-grid__bar { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--btn-md); }
+.glyph-grid__spacer { flex: 1; }
+.glyph-grid__tools { width: 280px; max-width: 100%; }
+.glyph-grid__label,
+.glyph-grid__head {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-dim);
+}
+.glyph-grid__label { margin-right: var(--sp-2); }
+.glyph-grid__head { margin-bottom: var(--sp-3); }
+.glyph-grid__meta { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.glyph-grid__canvas {
+  position: relative;
+  height: min(520px, calc(100vh - 220px));
+  min-height: 280px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-track);
+  outline: 1px solid var(--border);
+  overflow: hidden;
+}
+.glyph-grid__canvas canvas { position: absolute; inset: 0; display: block; cursor: crosshair; touch-action: none; }
+.glyph-grid__play { position: absolute; right: var(--sp-4); bottom: var(--sp-4); }
+.glyph-grid__side { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; overflow-y: auto; }
+.glyph-grid__side section { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-6); border-bottom: 1px solid var(--border); }
+.glyph-grid__note { margin: 0; font-size: var(--fs-md); line-height: 1.45; color: var(--text-dim); }
+.glyph-grid__levels { display: flex; align-items: center; gap: var(--sp-2); height: 24px; }
+.glyph-grid__levels span { width: 20px; height: 20px; display: grid; place-items: center; }
+.glyph-grid__levels i { display: block; border-radius: 50%; background: var(--text-bright); }
+.glyph-grid__samples { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.glyph-grid__footer { display: flex; justify-content: flex-end; gap: var(--sp-4); margin-top: auto; padding-top: var(--sp-2); }
+
+@media (max-width: 860px) {
+  .glyph-grid { grid-template-columns: 1fr; }
+  .glyph-grid__canvas { height: 360px; }
+}
